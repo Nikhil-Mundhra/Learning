@@ -1,0 +1,144 @@
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">Finalized Concept</h3>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>For my final project, I am building a handheld, tactile generative art wallpaper synthesizer that lets people create desktop and phone wallpapers the way you might play a small musical instrument. My first idea involved using AI image generation and physical sliders, but after thinking through how people would actually use it during the showcase, I decided to drop the AI part and simplify the hardware. Instead of waiting on an image API or trying to slide faders one-handed, the entire artwork is generated live in p5.js and controlled with just two hands.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>Your left hand works in front of the webcam using ml5.js HandPose, while your right hand holds a small 3-button tactile controller connected to an Arduino. Rather than being stuck with one visual style at a time, you can mix and match three generative art layers on the same canvas: a Perlin noise Flow Field, stained-glass Voronoi Crystals, and a dual-source Wave Interference pattern.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>To keep the interaction clean and prevent accidental changes when you lower your hand, sculpting only happens while you pinch your thumb and index finger together. Your pinched hand acts as the source of whichever layer you are currently editing, and moving your hand closer to or farther from the screen controls how concentrated the art forms. As soon as you release the pinch, that layer locks in place so you can switch to another button and layer a second or third art style right on top of it. Once you like the mix, you hold the export button to save a clean, high-resolution PNG wallpaper for a laptop (16:9) or phone (9:16).</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">Arduino Program: Inputs, Outputs, and Serial Communication</h3>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>The controller will run on an Arduino Uno / RedBoard from the SparkFun Inventor's Kit along with modules from the IM Lab. Keeping the physical interface to three buttons makes it comfortable to hold and press with one hand.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p><strong>Inputs:</strong><br>The Arduino will read three momentary tactile pushbuttons wired to digital pins (<code>D2</code>, <code>D3</code>, <code>D4</code> with <code>INPUT_PULLUP</code>). Each button corresponds to one of the three art layers (Button 1 for Flow Field, Button 2 for Voronoi Crystals, Button 3 for Wave Ripples). The Arduino will debounce the switches and detect press and release events so short taps toggle or focus layers, while holding a button for half a second triggers secondary actions (mutating the seed on Button 1, cycling the color palette on Button 2, and exporting the wallpaper on Button 3).</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p><strong>Outputs:</strong><br>To give the controller real physical feedback instead of feeling like a plain keyboard, the Arduino will drive three output modules:</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>An I2C 128x64 OLED display (<code>A4</code> and <code>A5</code>, using a lightweight text library like <code>SSD1306Ascii</code> to stay within the Uno's RAM limit) that displays which layers are currently mixed, which layer is active for sculpting, the current hand depth percentage, and whether sculpting is live or locked.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>A NeoPixel LED or small ring (<code>D6</code>) that shifts to match the active palette's accent color and flashes briefly on button presses and exports.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>A small haptic vibration motor (driven through a transistor and flyback diode, or a DRV2605L driver from the lab) that gives a short tactile click when switching layers, a gentle pulse when changing palettes, and a longer buzz when a wallpaper exports.</li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->
+
+<!-- wp:paragraph -->
+<p><strong>What Arduino sends to and receives from p5.js:</strong><br>The Arduino and p5.js will talk directly in the browser using <code>p5.webserial</code>. Whenever a physical button is pressed or released, the Arduino sends a short text line to p5.js such as <code>B:1:DOWN</code> or <code>B:1:UP</code>. In return, the Arduino listens for short command packets from p5.js to update its outputs: <code>C:r,g,b</code> for the NeoPixel color, <code>T1:...</code> and <code>T2:...</code> for the two lines on the OLED screen, and <code>H:CLICK</code>, <code>H:PULSE</code>, or <code>H:EXPORT_BUZZ</code> for the haptic motor.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">p5.js Program: Visual Engine, Hand Tracking, and Serial Communication</h3>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>The p5.js sketch handles all of the computer vision, generative rendering, audio, and file exporting. When p5.js receives button events from the Arduino over <code>p5.webserial</code>, it updates the 3-layer mixer state:</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>Tapping a button that is off turns that layer on and makes it the active sculpting brush.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Tapping a button that is already in the mix focuses it so you can reposition its source and concentration.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Tapping the button that is already focused removes that layer from the mix (while keeping at least one layer active so the canvas never goes blank).</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Holding Button 1, 2, or 3 reseeds the active layer, cycles through 8 curated color palettes, or renders a clean full-resolution export (<code>1920x1080</code> or <code>1080x1920</code>) onto an offscreen graphics buffer without any HUD or tracking reticles.</li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->
+
+<!-- wp:paragraph -->
+<p>At the same time, p5.js runs <code>ml5.handPose</code> on the webcam feed. I normalize the distance between the thumb tip and index fingertip against the user's palm size (<code>wrist</code> to <code>middle_finger_mcp</code>) and add a small hysteresis band so pinching works consistently whether your hand is close to the camera or further back. While pinched, the finger midpoint sets the active layer's <code>(x, y)</code> source, and the normalized palm size estimates hand closeness to the screen (<code>0%</code> to <code>100%</code> depth):</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>In the Flow Field layer, moving closer tightens the particle emission radius around your fingers, increases trail density, and sharpens the Perlin noise curl. The trail buffer fades using <code>destination-out</code> transparency so it can layer cleanly on top of the other visuals.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>In the Voronoi Crystals layer, moving closer increases the number of facets (from 14 up to 42) and pulls smaller crystal shards tighter around your hand pointer.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>In the Wave Ripples layer, moving closer brings the dual interference emitters tighter together and raises the spatial wave frequency, while lower depths thin and dull the crests with transparent troughs so the ripples complement rather than overwhelm the other layers.</li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->
+
+<!-- wp:paragraph -->
+<p>I also added an optional ambient sound layer with <code>p5.sound</code> (off by default) where a soft low-pass filter opens up as your hand moves closer to the screen and shifts chords with each color palette. Whenever the palette, active mix, sculpting lock, or export state changes, p5.js sends the updated <code>C:</code>, <code>T1:</code>, <code>T2:</code>, and <code>H:</code> packets back to the Arduino.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">Current Progress</h3>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>To validate the interaction feel before building the hardware enclosure, I started by coding a standalone p5.js + ml5.js prototype where keyboard keys <code>1</code>, <code>2</code>, and <code>3</code> emulate the three physical right-hand buttons (including both tap and 0.5-second hold behavior). I also built a simulated OLED screen, NeoPixel dot, and depth bar at the bottom of the canvas so I can test the exact feedback packets that will later go over <code>p5.webserial</code>.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>All three generative layers, the pinch-to-sculpt clutch, palm-size depth concentration, 8 curated color palettes, 16:9 and 9:16 framing, and high-resolution PNG export are now working and pushed to my GitHub repository (<a href="https://github.com/Nikhil-Mundhra/Learning/tree/main/Interactive%20Media/Final-project-genart" target="_blank" rel="noreferrer noopener">Final-project-genart</a>). Here is a short video of me demonstrating the live hand-pinch sculpting and 3-layer mixer:</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:html -->
+<div style="position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 10px;">
+  <iframe src="https://drive.google.com/file/d/1bHMDqyuY5n7d23NwS512VCe2GkWTTj3W/preview" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;" allow="autoplay; fullscreen" allowfullscreen title="Tactile Generative Wallpaper Synth Demo Video"></iframe>
+</div>
+<p style="font-size: 0.9em; margin-top: 6px;"><a href="https://drive.google.com/file/d/1bHMDqyuY5n7d23NwS512VCe2GkWTTj3W/view?usp=sharing" target="_blank" rel="noreferrer noopener">Watch demo video on Google Drive</a></p>
+<!-- /wp:html -->
+
+<!-- wp:paragraph -->
+<p>You can also try the live standalone prototype directly below (use keys <code>1</code>, <code>2</code>, <code>3</code> to mix layers, pinch your left hand or drag + scroll with the mouse to sculpt, and press <code>P</code> / <code>E</code> for palette and export):</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:html -->
+<iframe src="https://editor.p5js.org/Nikhil-Mundhra/full/XGSRg4G-Z" width="100%" height="640" style="border: 0; border-radius: 10px;" allow="camera; microphone" title="Tactile Generative Wallpaper Synth Prototype"></iframe>
+<!-- /wp:html -->
+
+<!-- wp:paragraph -->
+<p>Here are a few screenshots captured while testing different layer mixes and framing modes:</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:image {"sizeSlug":"large"} -->
+<figure class="wp-block-image size-large"><img src="https://raw.githubusercontent.com/Nikhil-Mundhra/Learning/main/Interactive%20Media/Final-project-genart/standalone-prototype/screenshots/01-flow-field-solo.png" alt="Flow Field solo mode in Obsidian Ember palette with live pinch sculpting reticle"/><figcaption class="wp-element-caption">Flow Field solo mode in Obsidian Ember while pinching with the left hand. The reticle shows the active sculpting source and depth percentage, and releasing the pinch locks the trails in place.</figcaption></figure>
+<!-- /wp:image -->
+
+<!-- wp:image {"sizeSlug":"large"} -->
+<figure class="wp-block-image size-large"><img src="https://raw.githubusercontent.com/Nikhil-Mundhra/Learning/main/Interactive%20Media/Final-project-genart/standalone-prototype/screenshots/02-three-layer-mix.png" alt="All three generative layers mixed together in Biolume Abyss palette"/><figcaption class="wp-element-caption">All three layers (Flow Field, Voronoi Crystals, and Wave Ripples) mixed together in Biolume Abyss, with Wave Ripples thinned out at 24% depth so the glass facets and silk trails stay clear.</figcaption></figure>
+<!-- /wp:image -->
+
+<!-- wp:image {"sizeSlug":"large"} -->
+<figure class="wp-block-image size-large"><img src="https://raw.githubusercontent.com/Nikhil-Mundhra/Learning/main/Interactive%20Media/Final-project-genart/standalone-prototype/screenshots/03-phone-flow-voronoi.png" alt="9:16 phone wallpaper mode mixing Flow Field and Voronoi Crystals in Sahara Mirage"/><figcaption class="wp-element-caption">Switching to 9:16 phone wallpaper framing with Flow Field trails layered over Voronoi Crystals in Sahara Mirage.</figcaption></figure>
+<!-- /wp:image -->
+
+<!-- wp:paragraph -->
+<p>Next, I will breadboard the three tactile buttons, I2C OLED, NeoPixel, and haptic motor on the Arduino Uno, wire <code>p5.webserial</code> directly into the <code>HardwareBridge</code> module I already structured in <code>sketch.js</code>, and fabricate a small right-hand enclosure for the controller.</p>
+<!-- /wp:paragraph -->

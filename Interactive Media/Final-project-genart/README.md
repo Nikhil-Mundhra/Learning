@@ -8,6 +8,14 @@ Instead of typing prompts or fiddling with complex sliders, visual art is played
 
 ---
 
+## Live Links & Demo
+
+- **Live Prototype (p5.js Web Editor):** https://editor.p5js.org/Nikhil-Mundhra/full/XGSRg4G-Z
+- **Demo Video (Google Drive):** https://drive.google.com/file/d/1bHMDqyuY5n7d23NwS512VCe2GkWTTj3W/view?usp=sharing
+- **Week 12 Final Project Proposal (WordPress Block HTML):** [`docs/week12-final-project-proposal-wordpress.html`](./docs/week12-final-project-proposal-wordpress.html)
+
+---
+
 ## Live Prototype Screenshots
 
 ### 1. Flow Field Solo — Pinch-to-Sculpt Source (`Obsidian Ember`, 16:9 Desktop)
@@ -76,6 +84,8 @@ Then open **`http://localhost:8765`** in Chrome or Safari and grant webcam permi
 ```text
 Final-project-genart/
 ├── README.md                          # Project documentation & hardware roadmap
+├── docs/
+│   └── week12-final-project-proposal-wordpress.html  # Week 12 WordPress proposal post
 ├── standalone-prototype/              # Runnable p5.js + ml5.js 3-layer mixer
 │   ├── index.html                     # Semantic HUD + simulated Arduino OLED/NeoPixel dock
 │   ├── style.css                      # Minimal hardware-inspired dark styling
