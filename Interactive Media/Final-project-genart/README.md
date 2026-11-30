@@ -117,3 +117,14 @@ The standalone prototype already isolates button handling and feedback packets i
     - `C:r,g,b` (NeoPixel palette accent color)
     - `T1:MIX FLOW+VORONOI` / `T2:VORONOI D64% LIVE` (2-line OLED readout)
     - `H:CLICK` / `H:PULSE` / `H:EXPORT_BUZZ` (haptic feedback cue)
+
+---
+
+## References & Citations
+
+- **Hand Tracking Reference:** The Coding Train — [ml5.js Hand Pose Painting](https://thecodingtrain.com/tracks/ml5js-beginners-guide/ml5/hand-pose) (basis for thumb + index pinch interaction).
+- **Flow Field Reference:** p5js.ai Gallery — [Flow Field — Perlin Noise Particle Trails](https://p5js.ai/gallery/s/ai-flow-field-perlin-noise-particle-trails-mesmerizing-gener).
+- **Voronoi Crystals Reference:** p5js.ai Gallery — [Voronoi Crystals — Stained Glass Tessellation](https://p5js.ai/gallery/s/ai-voronoi-crystals-stained-glass-tessellation-beautiful-cry).
+- **Wave Ripples Reference:** p5js.ai Gallery — [Wave Function Simulator — Physics Interference Visualization](https://p5js.ai/gallery/s/ai-wave-function-simulator-physics-interference-visualizatio).
+- **Color Palette & Early Generative Exploration:** Steve's Makerspace — [Wavy Line Art Maker](https://youtu.be/_9yK32iUHm0) & Federico Pepe — [nice-color-palettes](https://github.com/federico-pepe/nice-color-palettes).
+- **Libraries & Hardware:** [p5.js & p5.sound](https://p5js.org/), [ml5.js](https://ml5js.org/), [p5.webserial](https://github.com/gohai/p5.webserial), and [SparkFun Inventor's Kit v4.1.2](https://learn.sparkfun.com/tutorials/sparkfun-inventors-kit-experiment-guide---v41).
