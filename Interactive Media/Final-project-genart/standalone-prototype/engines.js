@@ -446,13 +446,15 @@
       }
 
       const pal = globalState.palette;
-      const conc = layerState.depth; // 0 = broad calm waves, 1 = tightly concentrated dense interference
+      const conc = layerState.depth; // 0 = thin/dull ambient ripples, 1 = dense concentrated waves
 
+      // Cap palette highlight stop so white crests never wash out Flow or Voronoi layers
+      const peakTone = mixCount > 1 ? 0.48 + conc * 0.36 : 0.62 + conc * 0.3;
       const lutR = new Uint8Array(256);
       const lutG = new Uint8Array(256);
       const lutB = new Uint8Array(256);
       for (let i = 0; i < 256; i++) {
-        const t = Math.pow(i / 255, 1.15);
+        const t = Math.pow(i / 255, 1.35) * peakTone;
         const [r, g, b] = samplePaletteRGB(pal, t);
         lutR[i] = r;
         lutG[i] = g;
@@ -472,8 +474,12 @@
       const kWave = (0.09 + conc * 0.24) * (220 / Math.max(110, minDim));
       const phase = globalState.time * (1.35 + conc * 1.25);
 
-      // Closer hand also concentrates falloff energy more intensely around the hand source
-      const falloffScale = Math.hypot(gw, gh) * (0.95 - conc * 0.5);
+      // Lower depth thins out the bright crests (higher power) and dulls opacity;
+      // higher depth fills out denser, brighter interference bands near the hand source.
+      const crestSharpness = 4.2 - conc * 2.0; // ~4.2 (razor-thin) at depth 0 -> ~2.2 at depth 1
+      const falloffRadius = Math.hypot(gw, gh) * (0.62 - conc * 0.2);
+      const depthGain = mixCount > 1 ? 0.26 + conc * 0.64 : 0.48 + conc * 0.52;
+      const troughFloor = mixCount > 1 ? 0.0 : 0.08;
 
       targetG.loadPixels();
       const pix = targetG.pixels;
@@ -494,16 +500,19 @@
           const w1 = Math.sin(d1 * kWave - phase);
           const w2 = Math.sin(d2 * kWave - phase * 1.04);
 
-          // Radial focus envelope so bringing hand closer intensifies waves right around the source
-          const env = Math.exp(-(d1 * conc * 0.85) / falloffScale);
-          let val = ((w1 + w2) * 0.5) * (0.45 + 0.55 * env);
-          val = 0.5 + 0.5 * Math.sin(val * Math.PI * 0.5);
-          const lutIdx = Math.max(0, Math.min(255, Math.floor(val * 255)));
+          // Constructive crest normalized to 0..1, sharpened so low depth thins white peaks cleanly
+          const rawCrest = 0.5 + 0.5 * ((w1 + w2) * 0.5);
+          const thinned = Math.pow(rawCrest, crestSharpness);
+          const radialFade = Math.exp(-d1 / falloffRadius);
+          const energy = thinned * (0.22 + 0.78 * radialFade);
+
+          const lutIdx = Math.max(0, Math.min(255, Math.floor(energy * 255)));
+          const alphaNorm = Math.min(1, troughFloor + energy * depthGain);
 
           pix[idx] = lutR[lutIdx];
           pix[idx + 1] = lutG[lutIdx];
           pix[idx + 2] = lutB[lutIdx];
-          pix[idx + 3] = 255;
+          pix[idx + 3] = Math.floor(alphaNorm * 255);
           idx += 4;
         }
       }
@@ -513,9 +522,9 @@
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      // Screen blend when layered with Voronoi/Flow turns interference bands into luminous caustic waves
+      // Screen blend with depth-scaled opacity keeps ripples subtle at low depth and vibrant up close
       ctx.globalCompositeOperation = mixCount > 1 ? "screen" : "source-over";
-      ctx.globalAlpha = mixCount > 1 ? 0.72 : 1.0;
+      ctx.globalAlpha = mixCount > 1 ? 0.42 + conc * 0.44 : 1.0;
       ctx.drawImage(targetG.elt, 0, 0, w, h);
       ctx.restore();
 
