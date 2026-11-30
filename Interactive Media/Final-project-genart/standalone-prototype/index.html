@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tactile Wallpaper Synth — 3-Layer Mixer Prototype</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/addons/p5.sound.min.js"></script>
+  <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+</head>
+<body>
+  <main id="stage-root" aria-label="Generative wallpaper canvas"></main>
+
+  <!-- Minimal top status bar -->
+  <header class="hud-top" id="hud-top">
+    <div class="brand-cluster">
+      <h1 class="brand-title">WALLPAPER SYNTH</h1>
+      <span class="status-pill" id="tracking-status" data-state="loading">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="tracking-label">Initializing HandPose…</span>
+      </span>
+    </div>
+
+    <div class="utility-cluster">
+      <button type="button" class="util-btn" id="btn-palette" aria-label="Cycle color palette">
+        <span class="kbd">P</span>
+        <span id="palette-pill-label">Obsidian Ember</span>
+      </button>
+      <button type="button" class="util-btn" id="btn-export" aria-label="Export high-resolution PNG wallpaper">
+        <span class="kbd">E</span>
+        <span>Export PNG</span>
+      </button>
+      <button type="button" class="util-btn" id="btn-aspect" aria-label="Toggle aspect ratio between Desktop 16:9 and Phone 9:16">
+        <span class="kbd">A</span>
+        <span id="aspect-label">16:9 Desktop</span>
+      </button>
+      <button type="button" class="util-btn" id="btn-audio" aria-pressed="false" aria-label="Toggle ambient synth audio">
+        <span class="kbd">M</span>
+        <span id="audio-label">Sound Off</span>
+      </button>
+      <button type="button" class="util-btn" id="btn-cam" aria-pressed="true" aria-label="Toggle hand camera preview">
+        <span class="kbd">C</span>
+        <span>Cam</span>
+      </button>
+      <button type="button" class="util-btn" id="btn-hud" aria-label="Hide or show interface">
+        <span class="kbd">H</span>
+        <span>HUD</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Simulated 3-button right-hand controller: 1 button per art layer + hold actions -->
+  <aside class="controller-dock" id="controller-dock" aria-label="Simulated 3-button hardware mixer">
+    <div class="hardware-feedback">
+      <div class="neopixel-indicator" id="neopixel-preview" aria-label="Simulated NeoPixel LED preview">
+        <span class="neopixel-core" aria-hidden="true"></span>
+      </div>
+      <div class="oled-screen" aria-label="Simulated Arduino OLED readout">
+        <div class="oled-line oled-primary" id="oled-line-1">MIX: FLOW · SCULPTING FLOW</div>
+        <div class="oled-line oled-secondary" id="oled-line-2">OBSIDIAN EMBER · DEPTH 55% · LOCKED</div>
+      </div>
+      <div class="depth-meter" aria-label="Hand depth concentration readout">
+        <span class="depth-label">DEPTH</span>
+        <div class="depth-track" aria-hidden="true">
+          <div class="depth-fill" id="depth-fill"></div>
+        </div>
+        <span class="depth-val" id="depth-val">55%</span>
+      </div>
+    </div>
+
+    <div class="tactile-buttons" role="group" aria-label="Three tactile layer buttons">
+      <button type="button" class="hw-btn" id="hw-btn-1" data-btn="1" data-layer="flow" data-enabled="true" data-focused="true">
+        <span class="hw-key">1</span>
+        <span class="hw-meta">
+          <span class="hw-header">
+            <span class="hw-name">Flow Field</span>
+            <span class="layer-badge" id="badge-flow">SCULPT</span>
+          </span>
+          <span class="hw-sub">Tap: Mix/Sculpt · Hold: Mutate</span>
+        </span>
+      </button>
+
+      <button type="button" class="hw-btn" id="hw-btn-2" data-btn="2" data-layer="voronoi" data-enabled="false" data-focused="false">
+        <span class="hw-key">2</span>
+        <span class="hw-meta">
+          <span class="hw-header">
+            <span class="hw-name">Voronoi</span>
+            <span class="layer-badge" id="badge-voronoi">OFF</span>
+          </span>
+          <span class="hw-sub">Tap: Mix/Sculpt · Hold: Palette</span>
+        </span>
+      </button>
+
+      <button type="button" class="hw-btn" id="hw-btn-3" data-btn="3" data-layer="waves" data-enabled="false" data-focused="false">
+        <span class="hw-key">3</span>
+        <span class="hw-meta">
+          <span class="hw-header">
+            <span class="hw-name">Wave Ripples</span>
+            <span class="layer-badge" id="badge-waves">OFF</span>
+          </span>
+          <span class="hw-sub">Tap: Mix/Sculpt · Hold: Export</span>
+        </span>
+      </button>
+    </div>
+
+    <p class="gesture-hint" id="gesture-hint">
+      <strong>Left hand:</strong> Pinch to place source · Move closer to screen to concentrate · Release to lock (Mouse: drag + scroll wheel)
+    </p>
+  </aside>
+
+  <!-- Floating HUD restore button shown only when HUD is hidden -->
+  <button type="button" class="hud-restore" id="hud-restore" hidden aria-label="Show controls">
+    Show HUD <span class="kbd">H</span>
+  </button>
+
+  <!-- Accessible toast notification region (Popover API with fallback) -->
+  <div class="toast-region" role="region" aria-label="Notifications">
+    <div id="export-toast" class="toast" popover="manual">
+      <span id="toast-message">Exported wallpaper PNG.</span>
+      <button type="button" class="toast-close" popovertarget="export-toast" popovertargetaction="hide" aria-label="Close notification">×</button>
+    </div>
+  </div>
+  <p class="sr-only">Status announcements</p>
+  <div id="live-announcer" class="sr-only" aria-live="polite"></div>
+
+  <script type="module">
+    if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
+      import("https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js");
+    }
+  </script>
+  <script src="palettes.js"></script>
+  <script src="engines.js"></script>
+  <script src="sketch.js"></script>
+</body>
+</html>
