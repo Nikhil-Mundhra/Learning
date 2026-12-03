@@ -100,3 +100,71 @@ function hexToRgb(hex) {
   const num = parseInt(clean, 16);
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
+
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0;
+  const l = (max + min) * 0.5;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return [h, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const hue2rgb = (t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [
+    Math.round(hue2rgb(h + 1 / 3) * 255),
+    Math.round(hue2rgb(h) * 255),
+    Math.round(hue2rgb(h - 1 / 3) * 255),
+  ];
+}
+
+// Memoized O(1) HSL color harmonizer for Flow streams over colored Voronoi shards
+const _harmonyCache = new Map();
+window.harmonizeFlowRgb = function harmonizeFlowRgb(flowPal, bgPal, frac) {
+  const fKey = Math.round(frac * 100);
+  const key = `${flowPal.id}|${bgPal ? bgPal.id : ""}|${fKey}`;
+  const cached = _harmonyCache.get(key);
+  if (cached) return cached;
+
+  const [fr, fg, fb] = window.samplePaletteRGB(flowPal, 0.36 + frac * 0.44);
+  if (!bgPal) {
+    const res = [fr, fg, fb];
+    _harmonyCache.set(key, res);
+    return res;
+  }
+
+  const [fh, fs, fl] = rgbToHsl(fr, fg, fb);
+  const [br, bg, bb] = window.samplePaletteRGB(bgPal, 0.58);
+  const [bh, bs, bl] = rgbToHsl(br, bg, bb);
+
+  let dh = bh - fh;
+  if (dh > 0.5) dh -= 1;
+  if (dh < -0.5) dh += 1;
+  const h = (fh + dh * 0.28 + 1) % 1;
+
+  const s = Math.min(0.95, Math.max(0.68, fs * 0.72 + bs * 0.28 + 0.1));
+  const lTarget = bl > 0.52 ? Math.max(0.38, fl * 0.85) : Math.min(0.66, Math.max(0.46, fl * 1.05));
+  const res = hslToRgb(h, s, lTarget);
+  _harmonyCache.set(key, res);
+  return res;
+};

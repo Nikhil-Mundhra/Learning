@@ -1,204 +1,110 @@
 /**
- * Tactile Wallpaper Synth — 3-Layer Mixer Standalone Prototype
+ * Tactile Wallpaper Synth — Main p5.js Coordinator
  *
- * Right-hand 3 Tactile Buttons (mapped to keys [1], [2], [3] for testing):
- *   Button [1] Flow Field   -> Tap: Add/Focus/Remove Flow layer   | Hold (0.5s) or [R]: Mutate seed
- *   Button [2] Voronoi      -> Tap: Add/Focus/Remove Voronoi      | Hold (0.5s) or [P]: Cycle Palette
- *   Button [3] Wave Ripples -> Tap: Add/Focus/Remove Wave layer   | Hold (0.5s) or [E]: Export HD PNG
- *
- * Left-hand ml5.js HandPose:
- *   Pinch thumb + index     -> Place the active layer's SOURCE at your hand pointer
- *   Move hand closer/far    -> Control CONCENTRATION (hand depth via palm size)
- *   Release pinch           -> Lock layer in place so you can layer another art type!
- *
- * Mouse testing fallback (no camera needed):
- *   Click + Drag canvas     -> Place active layer source (X, Y)
- *   Scroll Wheel / ↑ ↓      -> Adjust depth / concentration (0..100%)
+ * Modules (loaded in strict one-way dependency order via index.html):
+ *   1. palettes.js      — Curated palettes + memoized HSL background harmony
+ *   2. engines.js       — Coupled Flow/Voronoi/Wave physics + dual-buffer trail GC
+ *   3. hand-tracker.js  — ml5.handPose pinch/depth/speed + smooth 60fps glide + mouse fallback
+ *   4. hardware-ui.js   — 3-button HardwareBridge (WebSerial-ready), HUD, p5.sound synth
+ *   5. sketch.js        — p5 lifecycle, gesture composition stack, live overlays, HD PNG export
  */
 
 const ASPECT_MODES = [
-  { id: "desktop", label: "16:9 Desktop", liveW: 1280, liveH: 720, exportW: 1920, exportH: 1080 },
-  { id: "phone", label: "9:16 Phone", liveW: 630, liveH: 1120, exportW: 1080, exportH: 1920 },
+  { id: "desktop", label: "16:9 Desktop", liveW: 960, liveH: 540, exportW: 3840, exportH: 2160 },
+  { id: "phone", label: "9:16 Phone", liveW: 540, liveH: 960, exportW: 2160, exportH: 3840 },
 ];
 
-const LAYER_ORDER = ["flow", "voronoi", "waves"];
-const BUTTON_TO_LAYER = { 1: "flow", 2: "voronoi", 3: "waves" };
-const LAYER_LABELS = { flow: "FLOW", voronoi: "VORONOI", waves: "WAVES" };
+const MAX_FLOW_CURRENTS = 16;
+const MAX_CRYSTAL_NUCLEI = 120;
+const MAX_WAVE_EMITTERS = 12;
 
-// Unified multi-layer synth state (every layer keeps its own sculpted source + depth!)
-const synthState = {
-  paletteIndex: 0,
-  aspectIndex: 0,
-  activeLayerId: "flow",
-  isSculpting: false,
-  time: 0,
-  palette: null,
-  layers: {
-    flow: { enabled: true, x: 0.38, y: 0.48, depth: 0.56, tilt: 0.12, seed: 24811 },
-    voronoi: { enabled: false, x: 0.56, y: 0.52, depth: 0.52, tilt: -0.08, seed: 51923 },
-    waves: { enabled: false, x: 0.64, y: 0.44, depth: 0.48, tilt: 0.18, seed: 78204 },
-  },
+// Persistent, undoable user-authored composition (every element bakes its own palette at creation)
+const composition = {
+  seed: Math.floor(Math.random() * 90000) + 10000,
+  flowCurrents: [],      // [{ palette, points: [{x, y, vx, vy, depth, speed}] }]
+  crystalNuclei: [],     // [{ x, y, depth, speed, palette, toneBias, phase }]
+  waveEmitters: [],      // [{ x, y, depth, speed, palette, phase }]
+  layerOrder: [],        // Chronological bottom->top draw order (most recently sculpted sits on top)
+  history: [],           // [{ type: 'flow'|'voronoi'|'wave', count }]
+  liveFlowStroke: null,
+  liveWavePreview: null,
+  liveCrystalCount: 0,
 };
 
-let mixer = null;
+const synthState = {
+  aspectIndex: 0,
+  activeTool: "flow",
+  isSculpting: false,
+  currentDepth: 0.55,
+  currentSpeed: 0,
+  time: 0,
+  toolPaletteIndices: { flow: 0, voronoi: 0, waves: 0 },
+  palette: null, // Active tool's brush palette (only affects newly added elements)
+};
+
+let engine = null;
+let tracker = null;
+let ui = null;
 let artBuffer = null;
 let mainCanvas = null;
 
-// ml5.js HandPose state
-let video = null;
-let handPose = null;
-let hands = [];
-let cameraReady = false;
-let modelReady = false;
-let cameraFailed = false;
-let showCamPip = true;
-
-// Pinch + Depth tracking (palm-size normalized for both pinch ratio and screen closeness)
-const handTracker = {
-  detected: false,
-  isPinched: false,
-  normX: 0.5,
-  normY: 0.5,
-  depth: 0.5, // 0 = far from screen, 1 = close to screen
-  tilt: 0,
-  pinchRatio: 1,
-  activeHand: null,
-};
-
-// Mouse fallback for testing without camera
-let mouseSculpting = false;
-let lastMouseX = 0;
-
-// UI polish state
+let lastStampX = -1;
+let lastStampY = -1;
 let shutterFlash = 0;
-let toastTimer = null;
-
-// Subtle p5.sound ambient synth
-const soundSynth = {
-  enabled: false,
-  initialized: false,
-  oscs: [],
-  filter: null,
-  masterGain: null,
-  clickOsc: null,
-  clickEnv: null,
-};
-
-// ---------------------------------------------------------------------------
-// 3-Button Hardware Bridge (Short Tap vs. 480ms Hold — ready for p5.webserial)
-// ---------------------------------------------------------------------------
-const HOLD_MS = 480;
-const HardwareBridge = {
-  _downAt: {},
-  _holdTimers: {},
-  _holdFired: {},
-  _lastTapMs: {},
-
-  pressDown(btnNum) {
-    if (this._downAt[btnNum]) return;
-    this._downAt[btnNum] = performance.now();
-    this._holdFired[btnNum] = false;
-    setHardwareButtonPressedUI(btnNum, true);
-
-    this._holdTimers[btnNum] = setTimeout(() => {
-      this._holdFired[btnNum] = true;
-      this.onHold(btnNum);
-    }, HOLD_MS);
-  },
-
-  pressUp(btnNum) {
-    if (!this._downAt[btnNum]) return;
-    clearTimeout(this._holdTimers[btnNum]);
-    const wasHold = this._holdFired[btnNum];
-    delete this._downAt[btnNum];
-    delete this._holdTimers[btnNum];
-    delete this._holdFired[btnNum];
-    setHardwareButtonPressedUI(btnNum, false);
-
-    if (!wasHold) {
-      const now = performance.now();
-      if (now - (this._lastTapMs[btnNum] || 0) < 120) return;
-      this._lastTapMs[btnNum] = now;
-      this.onTap(btnNum);
-    }
-  },
-
-  onTap(btnNum) {
-    const layerId = BUTTON_TO_LAYER[btnNum];
-    if (!layerId) return;
-    handleLayerButtonTap(layerId);
-  },
-
-  onHold(btnNum) {
-    pulseNeoPixel();
-    if (btnNum === 1) {
-      reseedActiveLayer();
-    } else if (btnNum === 2) {
-      cyclePalette();
-    } else if (btnNum === 3) {
-      exportHighResWallpaper();
-    }
-  },
-
-  /**
-   * Builds the compact command packet p5.webserial will send to Arduino Uno
-   * (NeoPixel RGB, 2-line OLED readout, and haptic pulse trigger).
-   */
-  getArduinoFeedbackPacket(hapticCode = "NONE") {
-    const pal = synthState.palette;
-    const [r, g, b] = pal.accentRgb;
-    const activeNames = LAYER_ORDER.filter((id) => synthState.layers[id].enabled)
-      .map((id) => LAYER_LABELS[id])
-      .join("+");
-    const focused = synthState.layers[synthState.activeLayerId];
-    const depthPct = Math.round(focused.depth * 100);
-    return {
-      led: `C:${r},${g},${b}`,
-      oled1: `T1:MIX ${activeNames}`,
-      oled2: `T2:${LAYER_LABELS[synthState.activeLayerId]} D${depthPct}% ${synthState.isSculpting ? "LIVE" : "LOCK"}`,
-      haptic: `H:${hapticCode}`,
-    };
-  },
-};
 
 // ---------------------------------------------------------------------------
 // p5.js Lifecycle
 // ---------------------------------------------------------------------------
 function setup() {
-  mixer = window.createArtMixer();
-  synthState.palette = window.WALLPAPER_PALETTES[synthState.paletteIndex];
+  engine = window.createCoupledArtEngine();
+  syncActivePalette();
+
+  ui = window.createHardwareUI({
+    onSelectTool: selectTool,
+    onUndo: undoLastGesture,
+    onClear: clearCanvasComposition,
+    onCyclePalette: cyclePalette,
+    onExport: handleExportTrigger,
+    onToggleAspect: toggleAspectRatio,
+    onToggleSound: () => { ui.sound.toggle(synthState.palette); syncUI(); },
+    onToggleCam: () => { tracker.toggleCamPip(); syncUI(); },
+    onToggleDevMode: () => { ui.toggleDevMode(); syncUI(); },
+  });
+
+  tracker = window.createHandTracker({
+    onStatus: (stateName, text) => ui.setTrackingStatus(stateName, text),
+  });
 
   const dims = computeCanvasDisplaySize();
   mainCanvas = createCanvas(dims.w, dims.h);
   mainCanvas.parent("stage-root");
-  pixelDensity(Math.min(window.devicePixelRatio || 1, 2));
+  pixelDensity(1); // Keep live canvas light for ml5.handPose; HD export renders full 1920x1080
 
   rebuildArtBuffer();
-  bindUIEvents();
+  ui.bindEvents();
   syncUI();
-  initHandTracking();
+  tracker.init();
 }
 
 function draw() {
-  const dt = Math.min(0.05, deltaTime / 1000);
+  const dt = Math.max(0.008, Math.min(0.05, deltaTime / 1000));
   synthState.time += dt;
 
-  updateHandSculpting();
-  updateSoundModulation();
+  stepPointerAndGestures(dt);
+  ui.sound.modulate(synthState.currentDepth, synthState.currentSpeed);
 
-  // Render composite of all enabled layers onto clean offscreen artBuffer
-  mixer.renderComposite(artBuffer, synthState, false);
-
-  // Present artwork on screen
+  engine.renderComposite(artBuffer, composition, synthState, false);
   image(artBuffer, 0, 0, width, height);
 
-  // Live interaction overlays (never exported)
-  drawSourceOverlays();
-  if (showCamPip && cameraReady) {
-    drawWebcamPip();
+  // Non-exported live guides & overlays
+  if (!ui.isHudHidden()) {
+    drawEmptyCanvasGuide();
+  }
+  drawSculptOverlays();
+  if (!ui.isHudHidden()) {
+    tracker.drawWebcamPip(synthState.palette.accentRgb);
   }
 
-  // Export shutter pulse
   if (shutterFlash > 0.01) {
     noStroke();
     fill(255, shutterFlash * 175);
@@ -213,18 +119,16 @@ function windowResized() {
 }
 
 // ---------------------------------------------------------------------------
-// Canvas Sizing & Offscreen Art Buffer
+// Canvas Sizing & Buffer Helpers
 // ---------------------------------------------------------------------------
 function computeCanvasDisplaySize() {
   const mode = ASPECT_MODES[synthState.aspectIndex];
-  const targetRatio = mode.liveW / mode.liveH;
-  const padW = windowWidth - 36;
-  const padH = windowHeight - 36;
-  let w = padW;
-  let h = w / targetRatio;
-  if (h > padH) {
-    h = padH;
-    w = h * targetRatio;
+  const ratio = mode.liveW / mode.liveH;
+  let w = windowWidth - 36;
+  let h = w / ratio;
+  if (h > windowHeight - 36) {
+    h = windowHeight - 36;
+    w = h * ratio;
   }
   return { w: Math.max(300, Math.floor(w)), h: Math.max(300, Math.floor(h)) };
 }
@@ -234,740 +138,575 @@ function rebuildArtBuffer() {
   if (artBuffer) artBuffer.remove();
   artBuffer = createGraphics(mode.liveW, mode.liveH);
   artBuffer.pixelDensity(1);
-  mixer.resetAll();
+  if (engine) engine.clearFlowTrails();
+}
+
+function syncActivePalette() {
+  const idx = synthState.toolPaletteIndices[synthState.activeTool];
+  synthState.palette = window.WALLPAPER_PALETTES[idx];
+}
+
+function syncUI() {
+  ui.syncAll(composition, synthState, ASPECT_MODES[synthState.aspectIndex].label, tracker);
 }
 
 // ---------------------------------------------------------------------------
-// ml5.js HandPose Setup, Pinch Sculpting & Depth (Closeness) Sensing
+// Gesture Composition Stack (Stamp & Sketch + Chronological Layer Order)
 // ---------------------------------------------------------------------------
-function initHandTracking() {
-  if (typeof ml5 === "undefined" || !ml5.handPose) {
-    cameraFailed = true;
-    setTrackingStatus("fallback", "ml5 unavailable · Drag + Scroll");
-    return;
-  }
-
-  try {
-    video = createCapture(
-      {
-        video: { width: 320, height: 240, facingMode: "user" },
-        audio: false,
-      },
-      () => {
-        cameraReady = true;
-        tryStartDetection();
-      }
-    );
-    video.size(320, 240);
-    video.hide();
-
-    if (video.elt && video.elt.addEventListener) {
-      video.elt.addEventListener("error", handleCameraError);
-    }
-
-    setTimeout(() => {
-      if (!cameraReady && !cameraFailed) {
-        setTrackingStatus("fallback", "Allow camera or drag + scroll");
-      }
-    }, 4500);
-
-    handPose = ml5.handPose({ flipped: true, maxHands: 2 }, () => {
-      modelReady = true;
-      tryStartDetection();
-    });
-  } catch (err) {
-    console.warn("HandPose init failed, using mouse fallback:", err);
-    handleCameraError();
-  }
-}
-
-function handleCameraError() {
-  cameraFailed = true;
-  setTrackingStatus("fallback", "No camera · Drag + Scroll to sculpt");
-}
-
-function tryStartDetection() {
-  if (cameraReady && modelReady && handPose && video) {
-    handPose.detectStart(video, gotHands);
-    setTrackingStatus("ready", "Locked · Pinch left hand to sculpt");
-  }
-}
-
-function gotHands(results) {
-  hands = results || [];
-}
-
-function getKeypoint(hand, name, fallbackIdx) {
-  if (hand[name]) return hand[name];
-  if (hand.keypoints && hand.keypoints[fallbackIdx]) return hand.keypoints[fallbackIdx];
-  return null;
-}
-
-function pickSculptHand(detectedHands) {
-  if (!detectedHands || detectedHands.length === 0) return null;
-  if (detectedHands.length === 1) return detectedHands[0];
-  const left = detectedHands.find((h) => (h.handedness || "").toLowerCase() === "left");
-  if (left) return left;
-  return detectedHands.reduce((best, cur) => {
-    const bw = getKeypoint(best, "wrist", 0);
-    const cw = getKeypoint(cur, "wrist", 0);
-    return cw && bw && cw.x < bw.x ? cur : best;
-  }, detectedHands[0]);
-}
-
-function updateHandSculpting() {
+function stepPointerAndGestures(dt) {
   const prevSculpting = synthState.isSculpting;
-  const hand = pickSculptHand(hands);
-  const targetLayer = synthState.layers[synthState.activeLayerId];
+  const ptr = tracker.update(dt, synthState.currentDepth);
 
-  if (hand && video && video.width > 0 && video.height > 0) {
-    const thumb = getKeypoint(hand, "thumb_tip", 4);
-    const index = getKeypoint(hand, "index_finger_tip", 8);
-    const wrist = getKeypoint(hand, "wrist", 0);
-    const midMcp = getKeypoint(hand, "middle_finger_mcp", 9);
+  if (ptr.active) {
+    if (ptr.source === "hand") synthState.currentDepth = ptr.depth;
+    synthState.currentSpeed = ptr.speed;
+  } else {
+    synthState.currentSpeed *= 0.86;
+  }
 
-    if (thumb && index && wrist && midMcp) {
-      handTracker.detected = true;
-      handTracker.activeHand = hand;
+  synthState.isSculpting = ptr.active;
 
-      // Palm size measures hand closeness (depth) to the webcam!
-      const palmSize = Math.max(16, dist(wrist.x, wrist.y, midMcp.x, midMcp.y));
-      const palmNorm = palmSize / video.height; // ~0.13 (far) .. ~0.44 (close)
-      const rawDepth = constrain(map(palmNorm, 0.13, 0.43, 0, 1), 0, 1);
-      handTracker.depth = lerp(handTracker.depth, rawDepth, 0.2);
+  if (ptr.active && !prevSculpting) {
+    onSculptStart(ptr.x, ptr.y, synthState.currentDepth, ptr.speed);
+  } else if (ptr.active && prevSculpting) {
+    onSculptMove(ptr.x, ptr.y, synthState.currentDepth, ptr.speed);
+  } else if (!ptr.active && prevSculpting) {
+    onSculptEnd();
+  }
 
-      // Pinch distance normalized by palm size so pinching works reliably at ANY depth
-      const pinchDist = dist(thumb.x, thumb.y, index.x, index.y);
-      const ratio = pinchDist / palmSize;
-      handTracker.pinchRatio = ratio;
+  if (ptr.active) {
+    ui.syncDepthMeter(synthState.currentDepth);
+    ui.syncStatusText(composition, synthState, tracker);
+  } else if (prevSculpting !== ptr.active) {
+    syncUI();
+  }
+}
 
-      // Hysteresis band prevents flickering at the pinch boundary
-      if (!handTracker.isPinched && ratio < 0.38) {
-        handTracker.isPinched = true;
-      } else if (handTracker.isPinched && ratio > 0.50) {
-        handTracker.isPinched = false;
-      }
+function promoteLayerToTop(layerId) {
+  const idx = composition.layerOrder.indexOf(layerId);
+  if (idx !== -1) composition.layerOrder.splice(idx, 1);
+  composition.layerOrder.push(layerId);
+}
 
-      const midX = (thumb.x + index.x) * 0.5;
-      const midY = (thumb.y + index.y) * 0.5;
-      handTracker.normX = constrain(map(midX / video.width, 0.08, 0.92, 0, 1), 0, 1);
-      handTracker.normY = constrain(map(midY / video.height, 0.1, 0.9, 0, 1), 0, 1);
+function pruneEmptyLayers() {
+  composition.layerOrder = composition.layerOrder.filter((id) => {
+    if (id === "flow") return composition.flowCurrents.length > 0;
+    if (id === "voronoi") return composition.crystalNuclei.length > 0;
+    if (id === "waves") return composition.waveEmitters.length > 0;
+    return false;
+  });
+}
 
-      const handAngle = Math.atan2(midMcp.y - wrist.y, midMcp.x - wrist.x);
-      let relAngle = handAngle + Math.PI * 0.5;
-      if (relAngle > Math.PI) relAngle -= Math.PI * 2;
-      if (relAngle < -Math.PI) relAngle += Math.PI * 2;
-      handTracker.tilt = constrain(relAngle / 0.9, -1, 1);
+function onSculptStart(x, y, depth, speed) {
+  lastStampX = x;
+  lastStampY = y;
+  ui.sound.tick(520, 0.03);
+  promoteLayerToTop(synthState.activeTool);
+
+  if (synthState.activeTool === "flow") {
+    composition.liveFlowStroke = {
+      palette: synthState.palette,
+      points: [{ x, y, vx: 0.7, vy: -0.3, depth, speed }],
+    };
+  } else if (synthState.activeTool === "voronoi") {
+    composition.liveCrystalCount = 0;
+    plantCrystalCluster(x, y, depth, speed);
+  } else if (synthState.activeTool === "waves") {
+    composition.liveWavePreview = {
+      x, y, depth, speed,
+      palette: synthState.palette,
+      phase: Math.random() * Math.PI * 2,
+    };
+  }
+}
+
+function onSculptMove(x, y, depth, speed) {
+  const dx = x - lastStampX;
+  const dy = y - lastStampY;
+  const distMoved = Math.hypot(dx, dy);
+
+  if (synthState.activeTool === "flow" && composition.liveFlowStroke) {
+    if (distMoved > 0.016) {
+      const vx = dx / distMoved;
+      const vy = dy / distMoved;
+      const pts = composition.liveFlowStroke.points;
+      if (pts.length === 1) { pts[0].vx = vx; pts[0].vy = vy; }
+      pts.push({ x, y, vx, vy, depth, speed });
+      if (pts.length > 70) pts.shift();
+      lastStampX = x;
+      lastStampY = y;
+    } else if (composition.liveFlowStroke.points.length === 1) {
+      composition.liveFlowStroke.points[0].depth = depth;
     }
-  } else {
-    handTracker.detected = false;
-    handTracker.isPinched = false;
-    handTracker.activeHand = null;
+  } else if (synthState.activeTool === "voronoi") {
+    const spacing = Math.max(0.065, 0.145 - speed * 0.065 - depth * 0.025);
+    if (distMoved > spacing) {
+      plantCrystalCluster(x, y, depth, speed);
+      lastStampX = x;
+      lastStampY = y;
+    }
+  } else if (synthState.activeTool === "waves" && composition.liveWavePreview) {
+    composition.liveWavePreview.x = x;
+    composition.liveWavePreview.y = y;
+    composition.liveWavePreview.depth = depth;
+    composition.liveWavePreview.speed = Math.max(composition.liveWavePreview.speed * 0.92, speed);
+  }
+}
+
+function onSculptEnd() {
+  ui.sound.tick(340, 0.025);
+
+  if (synthState.activeTool === "flow" && composition.liveFlowStroke) {
+    const stroke = composition.liveFlowStroke;
+    composition.liveFlowStroke = null;
+    if (stroke.points.length === 1) {
+      const p0 = stroke.points[0];
+      const r = 0.045 * (1.2 - p0.depth * 0.6);
+      stroke.points = Array.from({ length: 6 }, (_, k) => {
+        const a = (k / 6) * Math.PI * 2;
+        return {
+          x: constrain(p0.x + Math.cos(a) * r, 0.02, 0.98),
+          y: constrain(p0.y + Math.sin(a) * r, 0.02, 0.98),
+          vx: -Math.sin(a),
+          vy: Math.cos(a),
+          depth: p0.depth,
+          speed: p0.speed,
+        };
+      });
+    }
+    composition.flowCurrents.push(stroke);
+    if (composition.flowCurrents.length > MAX_FLOW_CURRENTS) composition.flowCurrents.shift();
+    composition.history.push({ type: "flow", count: 1 });
+    ui.hardware.logFeedbackPacket(composition, synthState, "CLICK");
+  } else if (synthState.activeTool === "voronoi" && composition.liveCrystalCount > 0) {
+    composition.history.push({ type: "voronoi", count: composition.liveCrystalCount });
+    composition.liveCrystalCount = 0;
+    ui.hardware.logFeedbackPacket(composition, synthState, "CLICK");
+  } else if (synthState.activeTool === "waves" && composition.liveWavePreview) {
+    composition.waveEmitters.push(composition.liveWavePreview);
+    if (composition.waveEmitters.length > MAX_WAVE_EMITTERS) composition.waveEmitters.shift();
+    composition.liveWavePreview = null;
+    composition.history.push({ type: "wave", count: 1 });
+    ui.hardware.logFeedbackPacket(composition, synthState, "PULSE");
   }
 
-  // Sculpt ONLY while pinched (or mouse-dragging on canvas)
-  if (handTracker.isPinched && targetLayer) {
-    synthState.isSculpting = true;
-    targetLayer.x = lerp(targetLayer.x, handTracker.normX, 0.2);
-    targetLayer.y = lerp(targetLayer.y, handTracker.normY, 0.2);
-    targetLayer.depth = lerp(targetLayer.depth, handTracker.depth, 0.18);
-    targetLayer.tilt = lerp(targetLayer.tilt, handTracker.tilt, 0.14);
-    syncDepthMeterUI();
-  } else if (mouseSculpting && targetLayer) {
-    synthState.isSculpting = true;
-    const mx = constrain(mouseX / width, 0, 1);
-    const my = constrain(mouseY / height, 0, 1);
-    const vx = constrain((mouseX - lastMouseX) / 28, -1, 1);
-    targetLayer.x = lerp(targetLayer.x, mx, 0.24);
-    targetLayer.y = lerp(targetLayer.y, my, 0.24);
-    targetLayer.tilt = lerp(targetLayer.tilt, constrain(targetLayer.tilt + vx * 0.08, -1, 1), 0.2);
-    lastMouseX = mouseX;
-  } else {
-    synthState.isSculpting = false;
-  }
+  ui.pulseNeoPixel();
+  syncUI();
+}
 
-  if (prevSculpting !== synthState.isSculpting) {
-    syncHardwareStatusText();
-    playTactileTick(synthState.isSculpting ? 520 : 340, 0.025);
+function plantCrystalCluster(x, y, depth, speed) {
+  const clusterSize = depth > 0.68 || speed > 0.62 ? 3 : depth > 0.38 ? 2 : 1;
+  const scatter = 0.045 - depth * 0.02 + speed * 0.045;
+
+  for (let i = 0; i < clusterSize; i++) {
+    if (composition.crystalNuclei.length >= MAX_CRYSTAL_NUCLEI) {
+      composition.crystalNuclei.shift();
+    }
+    const ang = Math.random() * Math.PI * 2;
+    const rad = i === 0 ? 0 : (0.35 + Math.random() * 0.65) * scatter;
+    composition.crystalNuclei.push({
+      x: constrain(x + Math.cos(ang) * rad, 0.03, 0.97),
+      y: constrain(y + Math.sin(ang) * rad, 0.03, 0.97),
+      depth, speed,
+      palette: synthState.palette,
+      toneBias: Math.random(),
+      phase: Math.random() * Math.PI * 2,
+    });
+    composition.liveCrystalCount++;
   }
 }
 
 // ---------------------------------------------------------------------------
-// Live Source Reticles & Optional Mirrored Cam PiP (never exported)
+// Live Canvas Overlays (Excluded from HD Export)
 // ---------------------------------------------------------------------------
-function drawSourceOverlays() {
-  const [r, g, b] = synthState.palette.accentRgb;
-  const activeId = synthState.activeLayerId;
-  const activeLayer = synthState.layers[activeId];
+function drawEmptyCanvasGuide() {
+  const total =
+    composition.flowCurrents.length +
+    composition.crystalNuclei.length +
+    composition.waveEmitters.length +
+    (composition.liveFlowStroke ? 1 : 0) +
+    (composition.liveWavePreview ? 1 : 0);
+  if (total > 0) return;
 
-  // Show faint source anchors for enabled layers while sculpting so mixing feels spatial
-  if (synthState.isSculpting || handTracker.detected) {
+  const [r, g, b] = synthState.palette.accentRgb;
+  push();
+  textAlign(CENTER, CENTER);
+  noStroke();
+  fill(255, 255, 255, 165);
+  textFont("sans-serif");
+  textSize(Math.max(14, Math.min(20, width * 0.022)));
+  text("Pinch & move your left hand to compose", width * 0.5, height * 0.48);
+
+  fill(r, g, b, 200);
+  textFont("monospace");
+  textSize(Math.max(11, Math.min(13, width * 0.015)));
+  text("1 FLOW CURRENTS  ·  2 VORONOI SHARDS  ·  3 WAVE EMITTERS", width * 0.5, height * 0.54);
+  pop();
+}
+
+function drawSculptOverlays() {
+  const [r, g, b] = synthState.palette.accentRgb;
+  const toolLabel = ui.TOOL_LABELS[synthState.activeTool];
+
+  if (composition.liveFlowStroke && composition.liveFlowStroke.points.length > 1) {
+    const pts = composition.liveFlowStroke.points;
     push();
-    textFont("monospace");
-    textSize(10);
-    textAlign(CENTER, TOP);
-    for (const id of LAYER_ORDER) {
-      const layer = synthState.layers[id];
-      if (!layer.enabled || id === activeId) continue;
-      const lx = layer.x * width;
-      const ly = layer.y * height;
+    noFill();
+    stroke(r, g, b, 150);
+    strokeWeight(1.8);
+    beginShape();
+    for (let i = 0; i < pts.length; i++) vertex(pts[i].x * width, pts[i].y * height);
+    endShape();
+    pop();
+  }
+
+  if (synthState.activeTool === "waves" && !ui.isHudHidden() && composition.waveEmitters.length > 0) {
+    push();
+    for (let i = 0; i < composition.waveEmitters.length; i++) {
+      const e = composition.waveEmitters[i];
+      const [er, eg, eb] = (e.palette || synthState.palette).accentRgb;
       noFill();
-      stroke(255, 255, 255, 75);
-      strokeWeight(1);
-      circle(lx, ly, 16);
+      stroke(er, eg, eb, 145);
+      strokeWeight(1.4);
+      circle(e.x * width, e.y * height, 14 + e.depth * 10);
       noStroke();
-      fill(255, 255, 255, 110);
-      text(LAYER_LABELS[id], lx, ly + 12);
+      fill(255, 255, 255, 190);
+      circle(e.x * width, e.y * height, 4);
     }
     pop();
   }
 
-  // Active hand or mouse sculpting reticle with concentration ring
-  if (handTracker.detected) {
-    const rx = handTracker.normX * width;
-    const ry = handTracker.normY * height;
-    const conc = handTracker.isPinched ? activeLayer.depth : handTracker.depth;
-    // Ring tightens as your hand moves closer (higher concentration)
-    const concRadius = lerp(56, 18, conc);
+  const showHand = tracker.hand.detected;
+  const showMouse = !showHand && tracker.mouse.active;
+  if (!showHand && !showMouse) return;
 
-    push();
-    noFill();
-    if (handTracker.isPinched) {
-      // Glowing concentrated source reticle
-      stroke(r, g, b, 235);
-      strokeWeight(2.4);
-      circle(rx, ry, concRadius * 2);
-      stroke(255, 255, 255, 220);
-      strokeWeight(1.2);
-      circle(rx, ry, 10);
-      line(rx - concRadius - 8, ry, rx - concRadius + 5, ry);
-      line(rx + concRadius - 5, ry, rx + concRadius + 8, ry);
-      line(rx, ry - concRadius - 8, rx, ry - concRadius + 5);
-      line(rx, ry + concRadius - 5, rx, ry + concRadius + 8);
+  const rx = (showHand ? tracker.hand.normX : tracker.mouse.normX) * width;
+  const ry = (showHand ? tracker.hand.normY : tracker.mouse.normY) * height;
+  const isActive = showHand ? tracker.hand.isPinched : tracker.mouse.active;
+  const depth = showHand ? tracker.hand.depth : synthState.currentDepth;
+  const speed = showHand ? tracker.hand.speed : tracker.mouse.speed;
+  const concRadius = lerp(52, 16, depth);
 
-      noStroke();
-      fill(255, 255, 255, 220);
-      textFont("monospace");
-      textSize(10);
-      textAlign(CENTER, TOP);
-      text(`${LAYER_LABELS[activeId]} · ${Math.round(conc * 100)}%`, rx, ry + concRadius + 10);
-    } else {
-      // Unlocked hover ring (shows pointer position + live depth preview without editing)
-      stroke(255, 255, 255, 115);
-      strokeWeight(1.3);
-      circle(rx, ry, concRadius * 2);
-      noStroke();
-      fill(255, 255, 255, 145);
-      circle(rx, ry, 4);
-    }
-    pop();
-  } else if (mouseSculpting) {
-    const rx = activeLayer.x * width;
-    const ry = activeLayer.y * height;
-    const concRadius = lerp(52, 18, activeLayer.depth);
-    push();
-    noFill();
-    stroke(r, g, b, 230);
-    strokeWeight(2.2);
+  push();
+  noFill();
+  if (isActive) {
+    stroke(r, g, b, 235);
+    strokeWeight(2.2 + speed * 1.4);
     circle(rx, ry, concRadius * 2);
-    stroke(255, 255, 255, 210);
+
+    if (speed > 0.12) {
+      stroke(255, 255, 255, 190);
+      strokeWeight(1.6);
+      arc(rx, ry, concRadius * 2 + 12, concRadius * 2 + 12, -HALF_PI, -HALF_PI + speed * TWO_PI);
+    }
+
+    stroke(255, 255, 255, 220);
     strokeWeight(1.2);
     circle(rx, ry, 8);
+
     noStroke();
     fill(255, 255, 255, 220);
     textFont("monospace");
     textSize(10);
     textAlign(CENTER, TOP);
-    text(`${LAYER_LABELS[activeId]} · ${Math.round(activeLayer.depth * 100)}%`, rx, ry + concRadius + 8);
-    pop();
-  }
-}
-
-function drawWebcamPip() {
-  const pipW = Math.min(148, width * 0.2);
-  const pipH = pipW * 0.75;
-  const x = 14;
-  const y = 14;
-
-  push();
-  drawingContext.save();
-  drawingContext.beginPath();
-  drawingContext.roundRect(x, y, pipW, pipH, 10);
-  drawingContext.clip();
-
-  push();
-  translate(x + pipW, y);
-  scale(-1, 1);
-  tint(255, 215);
-  image(video, 0, 0, pipW, pipH);
-  pop();
-
-  noStroke();
-  fill(8, 10, 16, 72);
-  rect(x, y, pipW, pipH);
-
-  if (handTracker.activeHand && video.width > 0) {
-    const h = handTracker.activeHand;
-    const sx = pipW / video.width;
-    const sy = pipH / video.height;
-    const thumb = getKeypoint(h, "thumb_tip", 4);
-    const index = getKeypoint(h, "index_finger_tip", 8);
-    const [r, g, b] = synthState.palette.accentRgb;
-
-    if (h.keypoints) {
-      noStroke();
-      fill(255, 255, 255, 145);
-      for (const kp of h.keypoints) {
-        circle(x + kp.x * sx, y + kp.y * sy, 3);
-      }
-    }
-    if (thumb && index) {
-      stroke(handTracker.isPinched ? color(r, g, b) : color(255, 255, 255, 190));
-      strokeWeight(handTracker.isPinched ? 2.5 : 1.3);
-      line(x + thumb.x * sx, y + thumb.y * sy, x + index.x * sx, y + index.y * sy);
-      noStroke();
-      fill(handTracker.isPinched ? color(r, g, b) : color(255));
-      circle(x + thumb.x * sx, y + thumb.y * sy, 5.5);
-      circle(x + index.x * sx, y + index.y * sy, 5.5);
-    }
-  }
-  drawingContext.restore();
-
-  noFill();
-  const [r, g, b] = synthState.palette.accentRgb;
-  stroke(handTracker.isPinched ? color(r, g, b, 225) : color(255, 255, 255, 45));
-  strokeWeight(handTracker.isPinched ? 2 : 1);
-  rect(x, y, pipW, pipH, 10);
-  pop();
-}
-
-// ---------------------------------------------------------------------------
-// 3-Button Layer Mixing & Hold Actions
-// ---------------------------------------------------------------------------
-function handleLayerButtonTap(layerId) {
-  const layer = synthState.layers[layerId];
-  const enabledList = LAYER_ORDER.filter((id) => synthState.layers[id].enabled);
-
-  if (!layer.enabled) {
-    // Turn layer ON and focus it for left-hand sculpting
-    layer.enabled = true;
-    synthState.activeLayerId = layerId;
-    if (layerId === "flow") mixer.resetLayer("flow");
-    playTactileTick(493.88, 0.05);
-  } else if (synthState.activeLayerId !== layerId) {
-    // Layer is already in the mix -> focus it so the user can sculpt its source & depth
-    synthState.activeLayerId = layerId;
-    playTactileTick(440, 0.04);
+    text(`${toolLabel} · D${Math.round(depth * 100)}% · S${Math.round(speed * 100)}%`, rx, ry + concRadius + 10);
   } else {
-    // Already enabled & focused -> remove from mix (unless it is the only active layer)
-    if (enabledList.length <= 1) {
-      showToast("At least 1 art layer stays active — tap another button to mix!");
-      playTactileTick(261.63, 0.04);
-      return;
-    }
-    layer.enabled = false;
-    const remaining = LAYER_ORDER.find((id) => synthState.layers[id].enabled);
-    synthState.activeLayerId = remaining || "flow";
-    playTactileTick(329.63, 0.045);
+    stroke(255, 255, 255, 110);
+    strokeWeight(1.2);
+    circle(rx, ry, concRadius * 2);
+    noStroke();
+    fill(255, 255, 255, 145);
+    circle(rx, ry, 4);
   }
-
-  pulseNeoPixel();
-  syncUI();
-  logArduinoPacket("CLICK");
+  pop();
 }
 
-function reseedActiveLayer() {
-  const id = synthState.activeLayerId;
-  synthState.layers[id].seed = Math.floor(Math.random() * 900000) + 10000;
-  mixer.resetLayer(id);
-  playTactileTick(659.25, 0.05);
-  showToast(`Mutated ${LAYER_LABELS[id]} seed`);
+// ---------------------------------------------------------------------------
+// Actions: Tools, Undo, Clear, Palette, Framing & HD Export
+// ---------------------------------------------------------------------------
+function selectTool(toolId) {
+  synthState.activeTool = toolId;
+  syncActivePalette();
+  ui.sound.updateChord(synthState.palette);
+  ui.sound.tick(toolId === "flow" ? 440 : toolId === "voronoi" ? 523.25 : 587.33, 0.045);
+  ui.pulseNeoPixel();
   syncUI();
-  logArduinoPacket("PULSE");
+  ui.hardware.logFeedbackPacket(composition, synthState, "CLICK");
+}
+
+function undoLastGesture() {
+  const last = composition.history.pop();
+  if (!last) {
+    ui.showToast("Canvas is already empty.");
+    ui.sound.tick(240, 0.04);
+    return;
+  }
+
+  if (last.type === "flow") {
+    composition.flowCurrents.pop();
+    if (composition.flowCurrents.length === 0) engine.clearFlowTrails();
+    ui.showToast("Undid last Flow current");
+  } else if (last.type === "voronoi") {
+    for (let i = 0; i < last.count; i++) composition.crystalNuclei.pop();
+    ui.showToast("Undid last Voronoi shard cluster");
+  } else if (last.type === "wave") {
+    composition.waveEmitters.pop();
+    ui.showToast("Undid last Wave emitter");
+  }
+
+  pruneEmptyLayers();
+  ui.sound.tick(311.13, 0.045);
+  syncUI();
+  ui.hardware.logFeedbackPacket(composition, synthState, "CLICK");
+}
+
+function clearCanvasComposition() {
+  composition.flowCurrents = [];
+  composition.crystalNuclei = [];
+  composition.waveEmitters = [];
+  composition.layerOrder = [];
+  composition.history = [];
+  composition.liveFlowStroke = null;
+  composition.liveWavePreview = null;
+  composition.liveCrystalCount = 0;
+  composition.seed = Math.floor(Math.random() * 900000) + 10000;
+  engine.clearFlowTrails();
+
+  ui.sound.tick(261.63, 0.06);
+  ui.showToast("Cleared canvas — ready for a fresh composition");
+  syncUI();
+  ui.hardware.logFeedbackPacket(composition, synthState, "PULSE");
 }
 
 function cyclePalette() {
-  synthState.paletteIndex = (synthState.paletteIndex + 1) % window.WALLPAPER_PALETTES.length;
-  synthState.palette = window.WALLPAPER_PALETTES[synthState.paletteIndex];
-  playTactileTick(587.33, 0.05);
-  updateSynthChord();
+  const tool = synthState.activeTool;
+  synthState.toolPaletteIndices[tool] =
+    (synthState.toolPaletteIndices[tool] + 1) % window.WALLPAPER_PALETTES.length;
+  syncActivePalette();
+  ui.sound.tick(587.33, 0.05);
+  ui.sound.updateChord(synthState.palette);
   syncUI();
-  showToast(`Palette: ${synthState.palette.name}`);
-  logArduinoPacket("PULSE");
+  ui.showToast(`Next ${ui.TOOL_LABELS[tool]} Color: ${synthState.palette.name}`);
+  ui.hardware.logFeedbackPacket(composition, synthState, "PULSE");
+}
+
+const EXPORT_DOUBLE_TAP_MS = 320;
+const CLIP_DURATION_MS = 10000;
+
+let isExporting = false;
+let exportTapTimer = null;
+let clipRecorder = null;
+let clipCountdownTimer = null;
+let clipStopTimer = null;
+
+function handleExportTrigger() {
+  // If already recording a 10s clip, pressing E stops and saves early
+  if (clipRecorder && clipRecorder.state === "recording") {
+    stopClipRecording();
+    return;
+  }
+  if (isExporting) return;
+
+  if (exportTapTimer) {
+    clearTimeout(exportTapTimer);
+    exportTapTimer = null;
+    exportTenSecondClip();
+  } else {
+    exportTapTimer = setTimeout(() => {
+      exportTapTimer = null;
+      exportHighResWallpaper();
+    }, EXPORT_DOUBLE_TAP_MS);
+  }
+}
+
+function pickSupportedVideoMime() {
+  if (typeof MediaRecorder === "undefined") return null;
+  const candidates = [
+    { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+    { mime: "video/mp4", ext: "mp4" },
+    { mime: "video/webm;codecs=vp9", ext: "webm" },
+    { mime: "video/webm;codecs=vp8", ext: "webm" },
+    { mime: "video/webm", ext: "webm" },
+  ];
+  for (const c of candidates) {
+    if (MediaRecorder.isTypeSupported(c.mime)) return c;
+  }
+  return { mime: "", ext: "webm" };
+}
+
+function exportTenSecondClip() {
+  if (!artBuffer || !artBuffer.elt || typeof artBuffer.elt.captureStream !== "function") {
+    ui.showToast("Video recording is not supported in this browser.");
+    return;
+  }
+  const format = pickSupportedVideoMime();
+  if (!format) {
+    ui.showToast("MediaRecorder is not supported in this browser.");
+    return;
+  }
+
+  // Record directly from artBuffer (100% pure generative artwork — zero HUD, reticle, or webcam PiP)
+  const stream = artBuffer.elt.captureStream(30);
+  const chunks = [];
+  const opts = format.mime
+    ? { mimeType: format.mime, videoBitsPerSecond: 12000000 }
+    : { videoBitsPerSecond: 12000000 };
+
+  try {
+    clipRecorder = new MediaRecorder(stream, opts);
+  } catch (err) {
+    console.warn("MediaRecorder init failed:", err);
+    ui.showToast("Could not start clip recording.");
+    clipRecorder = null;
+    return;
+  }
+
+  let remainingSec = Math.round(CLIP_DURATION_MS / 1000);
+  ui.setRecordingState(true, remainingSec);
+  ui.sound.tick(659.25, 0.05);
+  ui.showToast(`Recording 10s artwork clip… (press E to stop early)`);
+  ui.hardware.logFeedbackPacket(composition, synthState, "PULSE");
+
+  clipRecorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  clipRecorder.onstop = () => {
+    clearInterval(clipCountdownTimer);
+    clearTimeout(clipStopTimer);
+    clipCountdownTimer = null;
+    clipStopTimer = null;
+    stream.getTracks().forEach((t) => t.stop());
+
+    const blobType = format.mime || "video/webm";
+    const blob = new Blob(chunks, { type: blobType });
+    const url = URL.createObjectURL(blob);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const tag = `${composition.flowCurrents.length}f-${composition.crystalNuclei.length}v-${composition.waveEmitters.length}w`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `wallpaper-clip-10s-${tag}-${stamp}.${format.ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+    clipRecorder = null;
+    ui.setRecordingState(false, 0);
+    shutterFlash = 0.8;
+    ui.sound.exportChime(synthState.palette);
+    ui.pulseNeoPixel();
+    ui.showToast(`Saved 10s clip (.${format.ext})`);
+    ui.hardware.logFeedbackPacket(composition, synthState, "EXPORT_BUZZ");
+  };
+
+  clipRecorder.start(250);
+
+  clipCountdownTimer = setInterval(() => {
+    remainingSec = Math.max(1, remainingSec - 1);
+    ui.setRecordingState(true, remainingSec);
+  }, 1000);
+
+  clipStopTimer = setTimeout(() => {
+    stopClipRecording();
+  }, CLIP_DURATION_MS);
+}
+
+function stopClipRecording() {
+  if (clipRecorder && clipRecorder.state === "recording") {
+    clipRecorder.stop();
+  }
 }
 
 function exportHighResWallpaper() {
+  if (isExporting) return;
+  isExporting = true;
+
   const mode = ASPECT_MODES[synthState.aspectIndex];
-  const pal = synthState.palette;
-  const activeNames = LAYER_ORDER.filter((id) => synthState.layers[id].enabled).join("-");
+  ui.showToast(`Rendering 4K PNG (${mode.exportW}×${mode.exportH})…`);
 
-  const exportG = createGraphics(mode.exportW, mode.exportH);
-  exportG.pixelDensity(1);
-  mixer.renderComposite(exportG, synthState, true);
+  // Defer one tick so the rendering toast paints immediately before 4K sharpen + PNG encode
+  setTimeout(() => {
+    try {
+      const exportG = createGraphics(mode.exportW, mode.exportH);
+      exportG.pixelDensity(1);
+      engine.renderComposite(exportG, composition, synthState, true);
 
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const filename = `wallpaper-${activeNames}-${pal.id}-${mode.exportW}x${mode.exportH}-${stamp}.png`;
-  saveCanvas(exportG, filename);
-  exportG.remove();
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const tag = `${composition.flowCurrents.length}f-${composition.crystalNuclei.length}v-${composition.waveEmitters.length}w`;
+      saveCanvas(exportG, `wallpaper-4K-${tag}-${synthState.palette.id}-${mode.exportW}x${mode.exportH}-${stamp}.png`);
+      exportG.remove();
 
-  shutterFlash = 1;
-  playExportChime();
-  pulseNeoPixel();
-  showToast(`Saved ${mode.exportW}×${mode.exportH} PNG (${activeNames.toUpperCase()} · ${pal.name})`);
-  logArduinoPacket("EXPORT_BUZZ");
+      shutterFlash = 1;
+      ui.sound.exportChime(synthState.palette);
+      ui.pulseNeoPixel();
+      ui.showToast(`Saved 4K PNG (${mode.exportW}×${mode.exportH})`);
+      ui.hardware.logFeedbackPacket(composition, synthState, "EXPORT_BUZZ");
+    } finally {
+      isExporting = false;
+    }
+  }, 25);
 }
 
 function toggleAspectRatio() {
+  if (clipRecorder && clipRecorder.state === "recording") {
+    stopClipRecording();
+  }
   synthState.aspectIndex = (synthState.aspectIndex + 1) % ASPECT_MODES.length;
   const dims = computeCanvasDisplaySize();
   resizeCanvas(dims.w, dims.h);
   rebuildArtBuffer();
-  playTactileTick(392, 0.04);
+  ui.sound.tick(392, 0.04);
   syncUI();
 }
 
-function adjustActiveDepth(delta) {
-  const layer = synthState.layers[synthState.activeLayerId];
-  layer.depth = constrain(layer.depth + delta, 0, 1);
-  syncDepthMeterUI();
-  syncHardwareStatusText();
-}
-
-function toggleHud() {
-  const hidden = document.body.classList.toggle("hud-hidden");
-  const restoreBtn = document.getElementById("hud-restore");
-  if (restoreBtn) restoreBtn.hidden = !hidden;
+function adjustDepth(delta) {
+  synthState.currentDepth = constrain(synthState.currentDepth + delta, 0, 1);
+  ui.syncDepthMeter(synthState.currentDepth);
+  ui.syncStatusText(composition, synthState, tracker);
 }
 
 // ---------------------------------------------------------------------------
-// Subtle Ambient Synth (p5.sound — unlocked on user gesture)
-// ---------------------------------------------------------------------------
-function toggleSound() {
-  if (typeof p5 === "undefined" || typeof p5.Oscillator === "undefined") {
-    showToast("p5.sound library not loaded.");
-    return;
-  }
-
-  if (!soundSynth.initialized) {
-    userStartAudio();
-    soundSynth.filter = new p5.LowPass();
-    soundSynth.filter.freq(420);
-    soundSynth.filter.res(2.2);
-
-    soundSynth.masterGain = new p5.Gain();
-    soundSynth.masterGain.amp(0);
-    soundSynth.filter.disconnect();
-    soundSynth.filter.connect(soundSynth.masterGain);
-    soundSynth.masterGain.connect();
-
-    const chord = synthState.palette.chordHz;
-    for (let i = 0; i < 3; i++) {
-      const osc = new p5.Oscillator(i === 0 ? "sine" : "triangle");
-      osc.freq(chord[i]);
-      osc.amp(i === 0 ? 0.16 : 0.08);
-      osc.disconnect();
-      osc.connect(soundSynth.filter);
-      osc.start();
-      soundSynth.oscs.push(osc);
-    }
-
-    soundSynth.clickOsc = new p5.Oscillator("sine");
-    soundSynth.clickEnv = new p5.Envelope();
-    soundSynth.clickEnv.setADSR(0.004, 0.06, 0.0, 0.05);
-    soundSynth.clickEnv.setRange(0.14, 0);
-    soundSynth.clickOsc.amp(soundSynth.clickEnv);
-    soundSynth.clickOsc.start();
-
-    soundSynth.initialized = true;
-  }
-
-  soundSynth.enabled = !soundSynth.enabled;
-  if (soundSynth.enabled) {
-    userStartAudio();
-    soundSynth.masterGain.amp(0.3, 0.45);
-    updateSynthChord();
-  } else {
-    soundSynth.masterGain.amp(0, 0.25);
-  }
-  syncUI();
-}
-
-function updateSynthChord() {
-  if (!soundSynth.initialized) return;
-  const chord = synthState.palette.chordHz;
-  soundSynth.oscs.forEach((osc, i) => osc.freq(chord[i % chord.length], 0.35));
-}
-
-function updateSoundModulation() {
-  if (!soundSynth.initialized || !soundSynth.enabled) return;
-  const layer = synthState.layers[synthState.activeLayerId];
-  // Closer hand (higher concentration) opens the low-pass filter brighter!
-  const cutoff = map(layer.depth, 0, 1, 220, 1750);
-  const sculptBoost = synthState.isSculpting ? 300 : 0;
-  soundSynth.filter.freq(cutoff + sculptBoost, 0.08);
-}
-
-function playTactileTick(freqHz, duration = 0.04) {
-  if (!soundSynth.initialized || !soundSynth.enabled) return;
-  soundSynth.clickOsc.freq(freqHz);
-  soundSynth.clickEnv.setADSR(0.003, duration, 0, 0.04);
-  soundSynth.clickEnv.play(soundSynth.clickOsc);
-}
-
-function playExportChime() {
-  if (!soundSynth.initialized || !soundSynth.enabled) return;
-  playTactileTick(synthState.palette.chordHz[3] * 2, 0.12);
-}
-
-// ---------------------------------------------------------------------------
-// Input Handlers (3-Button Keyboard Tap/Hold + Utility Shortcuts + Mouse/Wheel)
+// Keyboard & Mouse Input Delegation
 // ---------------------------------------------------------------------------
 function keyPressed(event) {
   if (event && event.repeat) return;
   const k = (key || "").toLowerCase();
 
-  if (key === "1" || key === "2" || key === "3") {
-    HardwareBridge.pressDown(Number(key));
-    return false;
-  }
-  if (k === "p") {
-    cyclePalette();
-    return false;
-  }
-  if (k === "e") {
-    exportHighResWallpaper();
-    return false;
-  }
-  if (k === "r") {
-    reseedActiveLayer();
-    return false;
-  }
-  if (k === "a") {
-    toggleAspectRatio();
-    return false;
-  }
-  if (k === "m") {
-    toggleSound();
-    return false;
-  }
-  if (k === "c") {
-    showCamPip = !showCamPip;
-    syncUI();
-    return false;
-  }
-  if (k === "h") {
-    toggleHud();
-    return false;
-  }
-  if (keyCode === UP_ARROW || key === "=" || key === "+") {
-    adjustActiveDepth(0.08);
-    return false;
-  }
-  if (keyCode === DOWN_ARROW || key === "-") {
-    adjustActiveDepth(-0.08);
-    return false;
-  }
+  if (key === "1" || key === "2" || key === "3") { ui.hardware.pressDown(Number(key)); return false; }
+  if (k === "z" || keyCode === BACKSPACE) { undoLastGesture(); return false; }
+  if (k === "x") { clearCanvasComposition(); return false; }
+  if (k === "p") { cyclePalette(); return false; }
+  if (k === "e") { handleExportTrigger(); return false; }
+  if (k === "a") { toggleAspectRatio(); return false; }
+  if (k === "m") { ui.sound.toggle(synthState.palette); syncUI(); return false; }
+  if (k === "c") { tracker.toggleCamPip(); syncUI(); return false; }
+  if (k === "d") { ui.toggleDevMode(); syncUI(); return false; }
+  if (k === "h") { ui.toggleHud(); return false; }
+  if (keyCode === UP_ARROW || key === "=" || key === "+") { adjustDepth(0.08); return false; }
+  if (keyCode === DOWN_ARROW || key === "-") { adjustDepth(-0.08); return false; }
 }
 
 function keyReleased() {
   if (key === "1" || key === "2" || key === "3") {
-    HardwareBridge.pressUp(Number(key));
+    ui.hardware.pressUp(Number(key));
     return false;
   }
 }
 
 function mousePressed(event) {
   if (event && event.target && mainCanvas && event.target === mainCanvas.elt) {
-    mouseSculpting = true;
-    lastMouseX = mouseX;
+    tracker.startMouseDrag(constrain(mouseX / width, 0, 1), constrain(mouseY / height, 0, 1));
   }
 }
 
 function mouseReleased() {
-  mouseSculpting = false;
+  tracker.stopMouseDrag();
 }
 
 function mouseWheel(event) {
-  // Scroll wheel adjusts active layer Depth (concentration) for mouse testing!
   if (event && event.target && mainCanvas && event.target === mainCanvas.elt) {
-    const delta = -Math.sign(event.delta) * 0.045;
-    adjustActiveDepth(delta);
+    adjustDepth(-Math.sign(event.delta) * 0.045);
     return false;
   }
-}
-
-function bindUIEvents() {
-  // Support real press-and-hold on the 3 simulated tactile buttons too
-  [1, 2, 3].forEach((n) => {
-    const btn = document.getElementById(`hw-btn-${n}`);
-    if (!btn) return;
-    btn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      HardwareBridge.pressDown(n);
-    });
-    btn.addEventListener("pointerup", () => HardwareBridge.pressUp(n));
-    btn.addEventListener("pointerleave", () => {
-      if (HardwareBridge._downAt[n]) HardwareBridge.pressUp(n);
-    });
-    btn.addEventListener("keydown", (e) => {
-      if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
-        e.preventDefault();
-        HardwareBridge.pressDown(n);
-      }
-    });
-    btn.addEventListener("keyup", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        HardwareBridge.pressUp(n);
-      }
-    });
-  });
-
-  document.getElementById("btn-palette")?.addEventListener("click", cyclePalette);
-  document.getElementById("btn-export")?.addEventListener("click", exportHighResWallpaper);
-  document.getElementById("btn-aspect")?.addEventListener("click", toggleAspectRatio);
-  document.getElementById("btn-audio")?.addEventListener("click", toggleSound);
-  document.getElementById("btn-cam")?.addEventListener("click", () => {
-    showCamPip = !showCamPip;
-    syncUI();
-  });
-  document.getElementById("btn-hud")?.addEventListener("click", toggleHud);
-  document.getElementById("hud-restore")?.addEventListener("click", toggleHud);
-}
-
-// ---------------------------------------------------------------------------
-// DOM / Simulated Arduino Feedback UI Sync
-// ---------------------------------------------------------------------------
-function syncUI() {
-  const pal = synthState.palette;
-  const mode = ASPECT_MODES[synthState.aspectIndex];
-  const [r, g, b] = pal.accentRgb;
-
-  document.documentElement.style.setProperty("--accent", `rgb(${r}, ${g}, ${b})`);
-  document.documentElement.style.setProperty("--accent-rgb", `${r}, ${g}, ${b}`);
-
-  const palPill = document.getElementById("palette-pill-label");
-  const aspectLbl = document.getElementById("aspect-label");
-  const audioBtn = document.getElementById("btn-audio");
-  const audioLbl = document.getElementById("audio-label");
-  const camBtn = document.getElementById("btn-cam");
-
-  if (palPill) palPill.textContent = pal.name;
-  if (aspectLbl) aspectLbl.textContent = mode.label;
-  if (audioBtn) audioBtn.setAttribute("aria-pressed", String(soundSynth.enabled));
-  if (audioLbl) audioLbl.textContent = soundSynth.enabled ? "Sound On" : "Sound Off";
-  if (camBtn) camBtn.setAttribute("aria-pressed", String(showCamPip));
-
-  // Sync the 3 layer button states & badges
-  [1, 2, 3].forEach((n) => {
-    const id = BUTTON_TO_LAYER[n];
-    const layer = synthState.layers[id];
-    const isFocused = synthState.activeLayerId === id && layer.enabled;
-    const btn = document.getElementById(`hw-btn-${n}`);
-    const badge = document.getElementById(`badge-${id}`);
-
-    if (btn) {
-      btn.dataset.enabled = String(layer.enabled);
-      btn.dataset.focused = String(isFocused);
-    }
-    if (badge) {
-      badge.textContent = isFocused ? "SCULPT" : layer.enabled ? "IN MIX" : "OFF";
-    }
-  });
-
-  syncDepthMeterUI();
-  syncHardwareStatusText();
-}
-
-function syncDepthMeterUI() {
-  const layer = synthState.layers[synthState.activeLayerId];
-  const pct = Math.round(layer.depth * 100);
-  document.documentElement.style.setProperty("--depth-pct", `${pct}%`);
-  const valEl = document.getElementById("depth-val");
-  if (valEl) valEl.textContent = `${pct}%`;
-}
-
-function syncHardwareStatusText() {
-  const pal = synthState.palette;
-  const activeNames = LAYER_ORDER.filter((id) => synthState.layers[id].enabled)
-    .map((id) => LAYER_LABELS[id])
-    .join(" + ");
-  const focusedId = synthState.activeLayerId;
-  const depthPct = Math.round(synthState.layers[focusedId].depth * 100);
-  const stateLabel = synthState.isSculpting ? "SCULPTING" : "LOCKED";
-
-  const oled1 = document.getElementById("oled-line-1");
-  const oled2 = document.getElementById("oled-line-2");
-  if (oled1) oled1.textContent = `MIX: ${activeNames} · ACTIVE: ${LAYER_LABELS[focusedId]}`;
-  if (oled2) oled2.textContent = `${pal.shortName} · DEPTH ${depthPct}% · ${stateLabel}`;
-
-  if (synthState.isSculpting) {
-    setTrackingStatus(
-      "sculpting",
-      `${handTracker.isPinched ? "Pinched" : "Mouse"} · Sculpting ${LAYER_LABELS[focusedId]} (${depthPct}%)`
-    );
-  } else if (cameraReady && modelReady) {
-    setTrackingStatus("ready", `Locked · Pinch left hand to sculpt ${LAYER_LABELS[focusedId]}`);
-  }
-}
-
-function setTrackingStatus(state, text) {
-  const pill = document.getElementById("tracking-status");
-  const lbl = document.getElementById("tracking-label");
-  if (pill) pill.dataset.state = state;
-  if (lbl) lbl.textContent = text;
-}
-
-function setHardwareButtonPressedUI(btnNum, isDown) {
-  const el = document.getElementById(`hw-btn-${btnNum}`);
-  if (el) el.classList.toggle("is-pressed", isDown);
-}
-
-function pulseNeoPixel() {
-  const np = document.getElementById("neopixel-preview");
-  if (!np) return;
-  np.classList.add("pulse");
-  setTimeout(() => np.classList.remove("pulse"), 180);
-}
-
-function logArduinoPacket(hapticCode) {
-  console.info("[Arduino TX Preview]", HardwareBridge.getArduinoFeedbackPacket(hapticCode));
-}
-
-function showToast(message) {
-  const toast = document.getElementById("export-toast");
-  const msgEl = document.getElementById("toast-message");
-  const liveEl = document.getElementById("live-announcer");
-  if (msgEl) msgEl.textContent = message;
-
-  if (typeof document.ariaNotify === "function") {
-    document.ariaNotify(message);
-  } else if (liveEl) {
-    liveEl.textContent = message;
-  }
-
-  if (toast && typeof toast.showPopover === "function") {
-    try {
-      toast.showPopover();
-    } catch (_) {
-      toast.classList.add(":popover-open");
-    }
-  } else if (toast) {
-    toast.classList.add(":popover-open");
-  }
-
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    if (!toast) return;
-    if (toast.contains(document.activeElement)) return;
-    if (typeof toast.hidePopover === "function") {
-      try {
-        toast.hidePopover();
-      } catch (_) {
-        toast.classList.remove(":popover-open");
-      }
-    } else {
-      toast.classList.remove(":popover-open");
-    }
-  }, 3600);
 }

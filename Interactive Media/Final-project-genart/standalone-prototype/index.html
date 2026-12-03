@@ -3,19 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tactile Wallpaper Synth — 3-Layer Mixer Prototype</title>
-  <link rel="stylesheet" href="style.css">
+  <title>Tactile Wallpaper Synth — Generative Composition Prototype</title>
+  <link rel="stylesheet" href="style.css?v=16">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/addons/p5.sound.min.js"></script>
   <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
 </head>
-<body>
+<body class="user-mode">
   <main id="stage-root" aria-label="Generative wallpaper canvas"></main>
 
   <!-- Minimal top status bar -->
   <header class="hud-top" id="hud-top">
     <div class="brand-cluster">
       <h1 class="brand-title">WALLPAPER SYNTH</h1>
+      <span class="selection-pill" id="selection-pill" aria-live="polite">
+        <span class="selection-dot" aria-hidden="true"></span>
+        <span id="selection-label">FLOW · Empty</span>
+      </span>
       <span class="status-pill" id="tracking-status" data-state="loading">
         <span class="status-dot" aria-hidden="true"></span>
         <span id="tracking-label">Initializing HandPose…</span>
@@ -23,13 +27,21 @@
     </div>
 
     <div class="utility-cluster">
+      <button type="button" class="util-btn" id="btn-undo" aria-label="Undo last gesture">
+        <span class="kbd">Z</span>
+        <span>Undo</span>
+      </button>
+      <button type="button" class="util-btn" id="btn-clear" aria-label="Clear canvas">
+        <span class="kbd">X</span>
+        <span>Clear</span>
+      </button>
       <button type="button" class="util-btn" id="btn-palette" aria-label="Cycle color palette">
         <span class="kbd">P</span>
         <span id="palette-pill-label">Obsidian Ember</span>
       </button>
-      <button type="button" class="util-btn" id="btn-export" aria-label="Export high-resolution PNG wallpaper">
+      <button type="button" class="util-btn" id="btn-export" data-recording="false" aria-label="Press E once for 4K PNG, double-tap E for 10 second clip">
         <span class="kbd">E</span>
-        <span>Export PNG</span>
+        <span id="export-label">Export 4K / 2× Clip</span>
       </button>
       <button type="button" class="util-btn" id="btn-aspect" aria-label="Toggle aspect ratio between Desktop 16:9 and Phone 9:16">
         <span class="kbd">A</span>
@@ -39,9 +51,13 @@
         <span class="kbd">M</span>
         <span id="audio-label">Sound Off</span>
       </button>
-      <button type="button" class="util-btn" id="btn-cam" aria-pressed="true" aria-label="Toggle hand camera preview">
+      <button type="button" class="util-btn" id="btn-cam" aria-pressed="false" aria-label="Toggle hand camera preview">
         <span class="kbd">C</span>
         <span>Cam</span>
+      </button>
+      <button type="button" class="util-btn" id="btn-mode" aria-pressed="false" aria-label="Toggle between User Mode and Dev Mode">
+        <span class="kbd">D</span>
+        <span id="mode-label">User Mode</span>
       </button>
       <button type="button" class="util-btn" id="btn-hud" aria-label="Hide or show interface">
         <span class="kbd">H</span>
@@ -50,15 +66,15 @@
     </div>
   </header>
 
-  <!-- Simulated 3-button right-hand controller: 1 button per art layer + hold actions -->
-  <aside class="controller-dock" id="controller-dock" aria-label="Simulated 3-button hardware mixer">
+  <!-- Simulated 3-button right-hand controller (visible in Dev Mode via D) -->
+  <aside class="controller-dock" id="controller-dock" aria-label="Simulated 3-button hardware controller" inert>
     <div class="hardware-feedback">
       <div class="neopixel-indicator" id="neopixel-preview" aria-label="Simulated NeoPixel LED preview">
         <span class="neopixel-core" aria-hidden="true"></span>
       </div>
       <div class="oled-screen" aria-label="Simulated Arduino OLED readout">
-        <div class="oled-line oled-primary" id="oled-line-1">MIX: FLOW · SCULPTING FLOW</div>
-        <div class="oled-line oled-secondary" id="oled-line-2">OBSIDIAN EMBER · DEPTH 55% · LOCKED</div>
+        <div class="oled-line oled-primary" id="oled-line-1">TOOL: FLOW · 0F 0V 0W</div>
+        <div class="oled-line oled-secondary" id="oled-line-2">OBSIDIAN EMBER · D55% · SPD 0%</div>
       </div>
       <div class="depth-meter" aria-label="Hand depth concentration readout">
         <span class="depth-label">DEPTH</span>
@@ -69,43 +85,43 @@
       </div>
     </div>
 
-    <div class="tactile-buttons" role="group" aria-label="Three tactile layer buttons">
-      <button type="button" class="hw-btn" id="hw-btn-1" data-btn="1" data-layer="flow" data-enabled="true" data-focused="true">
+    <div class="tactile-buttons" role="group" aria-label="Three tactile tool buttons">
+      <button type="button" class="hw-btn" id="hw-btn-1" data-btn="1" data-tool="flow" data-enabled="false" data-focused="true">
         <span class="hw-key">1</span>
         <span class="hw-meta">
           <span class="hw-header">
-            <span class="hw-name">Flow Field</span>
-            <span class="layer-badge" id="badge-flow">SCULPT</span>
+            <span class="hw-name">Flow Currents</span>
+            <span class="layer-badge" id="badge-flow">0</span>
           </span>
-          <span class="hw-sub">Tap: Mix/Sculpt · Hold: Mutate</span>
+          <span class="hw-sub">Tap: Paint Flow · Hold: Undo</span>
         </span>
       </button>
 
-      <button type="button" class="hw-btn" id="hw-btn-2" data-btn="2" data-layer="voronoi" data-enabled="false" data-focused="false">
+      <button type="button" class="hw-btn" id="hw-btn-2" data-btn="2" data-tool="voronoi" data-enabled="false" data-focused="false">
         <span class="hw-key">2</span>
         <span class="hw-meta">
           <span class="hw-header">
-            <span class="hw-name">Voronoi</span>
-            <span class="layer-badge" id="badge-voronoi">OFF</span>
+            <span class="hw-name">Voronoi Shards</span>
+            <span class="layer-badge" id="badge-voronoi">0</span>
           </span>
-          <span class="hw-sub">Tap: Mix/Sculpt · Hold: Palette</span>
+          <span class="hw-sub">Tap: Plant Glass · Hold: Palette</span>
         </span>
       </button>
 
-      <button type="button" class="hw-btn" id="hw-btn-3" data-btn="3" data-layer="waves" data-enabled="false" data-focused="false">
+      <button type="button" class="hw-btn" id="hw-btn-3" data-btn="3" data-tool="waves" data-enabled="false" data-focused="false">
         <span class="hw-key">3</span>
         <span class="hw-meta">
           <span class="hw-header">
-            <span class="hw-name">Wave Ripples</span>
-            <span class="layer-badge" id="badge-waves">OFF</span>
+            <span class="hw-name">Wave Emitters</span>
+            <span class="layer-badge" id="badge-waves">0</span>
           </span>
-          <span class="hw-sub">Tap: Mix/Sculpt · Hold: Export</span>
+          <span class="hw-sub">Tap: Drop Waves · Hold: Export</span>
         </span>
       </button>
     </div>
 
     <p class="gesture-hint" id="gesture-hint">
-      <strong>Left hand:</strong> Pinch to place source · Move closer to screen to concentrate · Release to lock (Mouse: drag + scroll wheel)
+      <strong>Left hand:</strong> Pinch &amp; move to build · Depth = concentration · Speed = energy/shatter · Release to stamp (Mouse: drag + scroll)
     </p>
   </aside>
 
@@ -129,8 +145,10 @@
       import("https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js");
     }
   </script>
-  <script src="palettes.js"></script>
-  <script src="engines.js"></script>
-  <script src="sketch.js"></script>
+  <script src="palettes.js?v=16"></script>
+  <script src="engines.js?v=16"></script>
+  <script src="hand-tracker.js?v=16"></script>
+  <script src="hardware-ui.js?v=16"></script>
+  <script src="sketch.js?v=16"></script>
 </body>
 </html>

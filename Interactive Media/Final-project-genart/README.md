@@ -86,18 +86,17 @@ Final-project-genart/
 ├── README.md                          # Project documentation & hardware roadmap
 ├── docs/
 │   └── week12-final-project-proposal-wordpress.html  # Week 12 WordPress proposal post
-├── standalone-prototype/              # Runnable p5.js + ml5.js 3-layer mixer
-│   ├── index.html                     # Semantic HUD + simulated Arduino OLED/NeoPixel dock
-│   ├── style.css                      # Minimal hardware-inspired dark styling
-│   ├── palettes.js                    # 8 curated wallpaper palettes + NeoPixel RGB + synth chords
-│   ├── engines.js                     # FlowFieldLayer, VoronoiCrystalsLayer, WaveFunctionLayer + composer
-│   ├── sketch.js                      # ml5.handPose pinch/depth tracker, HardwareBridge, p5.sound, HD export
-│   └── screenshots/                   # Real prototype captures
-├── handpainting-sketch.js             # Initial ml5.js HandPose pinch reference
-├── AI Flow Field ... (Remix).json     # Flow Field generative reference
-├── AI Voronoi Crystals ... (Remix).json # Voronoi Crystals generative reference
-├── AI Wave Function ... (Remix).json  # Wave Interference generative reference
-└── Wavy Line Art Maker copy.../       # Color-table & layered art reference
+├── standalone-prototype/              # Runnable modular p5.js + ml5.js prototype
+│   ├── index.html                     # Semantic HUD + User/Dev mode toggle + Arduino dock
+│   ├── style.css                      # Hardware-inspired rounded-rectangle dark styling
+│   ├── palettes.js                    # 8 curated wallpaper palettes + memoized HSL harmony
+│   ├── engines.js                     # Coupled Flow/Voronoi/Wave physics + 4K unsharp export + trail GC
+│   ├── hand-tracker.js                # ml5.handPose pinch/depth/speed + 60fps glide + mouse fallback
+│   ├── hardware-ui.js                 # 3-button HardwareBridge (WebSerial-ready), HUD, p5.sound synth
+│   ├── sketch.js                      # Main coordinator, gesture stack, layer order, 4K PNG & 10s clip export
+│   └── screenshots/                   # Prototype UI captures
+├── media/                             # Latest exported wallpapers, screenshots & demo recordings
+└── examples/                          # Reference sketches, JSON remixes & tutorial notes
 ```
 
 ---

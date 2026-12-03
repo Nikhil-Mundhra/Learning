@@ -80,10 +80,39 @@ body {
   font-weight: 700;
   letter-spacing: 0.14em;
   padding: 7px 12px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
   backdrop-filter: blur(14px);
+}
+
+.selection-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid rgba(var(--accent-rgb), 0.55);
+  backdrop-filter: blur(14px);
+}
+
+.selection-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: rgb(var(--accent-rgb));
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.85);
+  flex-shrink: 0;
+}
+
+body:not(.user-mode) .selection-pill {
+  display: none;
 }
 
 .status-pill {
@@ -93,7 +122,7 @@ body {
   font-size: 0.75rem;
   color: var(--text-dim);
   padding: 7px 12px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
   backdrop-filter: blur(14px);
@@ -131,7 +160,7 @@ body {
   align-items: center;
   gap: 6px;
   padding: 7px 10px;
-  border-radius: 999px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -154,13 +183,19 @@ body {
   border-color: rgba(var(--accent-rgb), 0.7);
 }
 
+.util-btn[data-recording="true"] {
+  border-color: rgba(239, 68, 68, 0.85);
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+}
+
 .kbd {
   display: inline-grid;
   place-items: center;
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
-  border-radius: 5px;
+  border-radius: 4px;
   background: rgba(255, 255, 255, 0.1);
   font-family: var(--font-mono);
   font-size: 0.68rem;
@@ -168,7 +203,11 @@ body {
   color: var(--text);
 }
 
-/* Bottom 3-Button Mixer Dock */
+/* Bottom 3-Button Mixer Dock (shown only in Dev Mode) */
+body.user-mode .controller-dock {
+  display: none;
+}
+
 .controller-dock {
   position: fixed;
   left: 50%;
@@ -176,7 +215,7 @@ body {
   transform: translateX(-50%);
   width: min(800px, calc(100vw - 24px));
   padding: 12px 14px 10px;
-  border-radius: 18px;
+  border-radius: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
   backdrop-filter: blur(18px);
@@ -378,7 +417,7 @@ body {
   font-weight: 700;
   letter-spacing: 0.06em;
   padding: 2px 6px;
-  border-radius: 999px;
+  border-radius: 5px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-dim);
   flex-shrink: 0;
@@ -435,7 +474,7 @@ body.hud-hidden .hud-top {
   align-items: center;
   gap: 6px;
   padding: 7px 12px;
-  border-radius: 999px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -526,7 +565,7 @@ body.hud-hidden .hud-top {
 
 @media (max-width: 680px) {
   .tactile-buttons {
-    grid-template-columns: 1fr;
+    grid-template-columns: 100%;
   }
   .depth-meter {
     display: none;

@@ -1,20 +1,22 @@
 /**
- * Three Mixable Generative Art Layers (inspired directly by the user's 3 reference sketches):
- *   1. FlowFieldLayer       — Perlin Noise Particle Trails emitting from the hand source
- *   2. VoronoiCrystalsLayer — Stained-Glass Voronoi Tessellation clustering around the hand source
- *   3. WaveFunctionLayer    — Dual-Source Physics Wave Interference radiating from the hand source
+ * Tactile Wallpaper Synth — Coupled Physics & Gesture-Memory Engine
  *
- * Every layer has its own independent sculpted parameters:
- *   layerState = {
- *     enabled: boolean,
- *     x: 0..1,          // Hand pinch pointer X (the source of the art)
- *     y: 0..1,          // Hand pinch pointer Y (the source of the art)
- *     depth: 0..1,      // Hand closeness to screen (0 = far/wide, 1 = close/concentrated)
- *     tilt: -1..1,      // Hand roll angle while pinched
- *     seed: number
- *   }
+ * Progression & Authorship (Directions 1 + 3 + 4):
+ *   1. Gesture Memory (Stamp & Sketch):
+ *      - Starts from a quiet, atmospheric canvas so every user builds a unique composition.
+ *      - Flow Currents: Pinch & sweep paints persistent vector-field currents (speed = energy, depth = tightness).
+ *      - Voronoi Crystals: Pinch plants persistent crystal nuclei (depth = tight cluster vs big shard, speed = scatter).
+ *      - Wave Emitters: Pinch & release drops persistent harmonic oscillators (multiple emitters = unique interference).
+ *      - Every gesture pushes onto an undoable history stack.
  *
- * Multiple layers can be active simultaneously and composited cleanly into a single wallpaper.
+ *   3. True Cross-Layer Physics (Emergent Synthesis):
+ *      - Voronoi refracts Flow: Particles crossing a Voronoi facet edge bend optically and emit a prism glint!
+ *      - Waves warp Voronoi: Planted crystal nuclei physically breathe and displace along live wave interference fronts!
+ *      - Waves ripple Flow: Interference gradients add subtle harmonic undulation to nearby particle trails!
+ *
+ *   4. Expressive Hand Speed:
+ *      - Slow pinch movement = smooth laminar silk currents, calm stained glass, meditative wave pulses.
+ *      - Fast pinch sweep = electric high-velocity filaments, shattered crystal clusters, kinetic waves.
  */
 
 (function () {
@@ -27,6 +29,37 @@
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+  }
+
+  // Fast 5-tap Laplacian Unsharp Mask for razor-sharp 4K PNG exports (applied before film grain)
+  function applyUnsharpMask(pg, amount = 0.42) {
+    const ctx = pg.drawingContext;
+    if (!ctx || typeof ctx.getImageData !== "function") return;
+    const w = pg.width;
+    const h = pg.height;
+    if (w < 4 || h < 4) return;
+
+    const img = ctx.getImageData(0, 0, w, h);
+    const src = new Uint8ClampedArray(img.data);
+    const dst = img.data;
+    const row = w * 4;
+    const centerW = 1 + 4 * amount;
+
+    for (let y = 1; y < h - 1; y++) {
+      let idx = y * row + 4;
+      for (let x = 1; x < w - 1; x++) {
+        // Sharpen RGB channels while leaving alpha untouched
+        for (let c = 0; c < 3; c++) {
+          const i = idx + c;
+          const val =
+            src[i] * centerW -
+            amount * (src[i - 4] + src[i + 4] + src[i - row] + src[i + row]);
+          dst[i] = val < 0 ? 0 : val > 255 ? 255 : val;
+        }
+        idx += 4;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
   }
 
   let grainTile = null;
@@ -58,7 +91,7 @@
     ctx.restore();
   }
 
-  function applySubtleVignette(pg, opacity = 0.3) {
+  function applySubtleVignette(pg, opacity = 0.28) {
     const ctx = pg.drawingContext;
     const cx = pg.width * 0.5;
     const cy = pg.height * 0.5;
@@ -72,9 +105,20 @@
     ctx.restore();
   }
 
-  function drawBaseBackdrop(pg, pal) {
+  function drawBaseBackdrop(pg, palettesList, hasContent) {
     const ctx = pg.drawingContext;
-    const [r0, g0, b0] = samplePaletteRGB(pal, 0.08);
+    let r0 = 0, g0 = 0, b0 = 0;
+    let r1 = 0, g1 = 0, b1 = 0;
+    const n = palettesList.length || 1;
+    for (let i = 0; i < palettesList.length; i++) {
+      const [ar, ag, ab] = samplePaletteRGB(palettesList[i], hasContent ? 0.09 : 0.13);
+      const [br, bg, bb] = samplePaletteRGB(palettesList[i], 0.035);
+      r0 += ar; g0 += ag; b0 += ab;
+      r1 += br; g1 += bg; b1 += bb;
+    }
+    r0 = Math.round(r0 / n); g0 = Math.round(g0 / n); b0 = Math.round(b0 / n);
+    r1 = Math.round(r1 / n); g1 = Math.round(g1 / n); b1 = Math.round(b1 / n);
+
     const grad = ctx.createRadialGradient(
       pg.width * 0.5,
       pg.height * 0.48,
@@ -84,303 +128,303 @@
       Math.max(pg.width, pg.height) * 0.72
     );
     grad.addColorStop(0, `rgb(${r0},${g0},${b0})`);
-    grad.addColorStop(1, pal.bg);
+    grad.addColorStop(0.55, `rgb(${r1},${g1},${b1})`);
+    grad.addColorStop(1, "#07080c");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, pg.width, pg.height);
   }
 
-  // =========================================================================
-  // LAYER 1 · FLOW FIELD (Perlin Noise Particle Trails from Hand Source)
-  // =========================================================================
-  class FlowFieldLayer {
-    constructor() {
-      this.id = "flow";
-      this.buttonNum = 1;
-      this.name = "Flow Field";
-      this.shortName = "FLOW";
-      this.buffer = null;
-      this.particles = [];
-      this.lastSeed = -1;
-      this.lastDims = "";
-      this.lastPaletteId = "";
-    }
+  // ---------------------------------------------------------------------------
+  // Shared Wave Physics Parameters (keeps visual rings & cross-layer physics in sync)
+  // ---------------------------------------------------------------------------
+  function getWaveParams(e, time) {
+    return {
+      kNorm: 18 + e.depth * 44,                           // Normalized spatial frequency
+      phaseOffset: time * (1.25 + e.speed * 2.1 + e.depth * 0.9) - e.phase,
+      falloffNorm: 0.68 + e.depth * 0.48,                 // Closer hand projects farther & bolder
+      weight: 0.38 + e.depth * 1.12,
+    };
+  }
 
-    reset() {
-      this.lastSeed = -1;
+  function evaluateWaveField(emitters, nx, ny, time) {
+    if (!emitters || emitters.length === 0) {
+      return { val: 0, dx: 0, dy: 0, domPal: null };
     }
+    let sum = 0;
+    let gx = 0;
+    let gy = 0;
+    let maxW = 0;
+    let domPal = null;
 
-    ensureBuffer(w, h, layerState, pal) {
-      const dims = `${w}x${h}`;
-      if (!this.buffer || this.lastDims !== dims || this.lastSeed !== layerState.seed) {
-        if (this.buffer) this.buffer.remove();
-        this.buffer = createGraphics(w, h);
-        this.buffer.pixelDensity(1);
-        this.buffer.clear();
-        this.lastDims = dims;
-        this.lastSeed = layerState.seed;
-        this.lastPaletteId = pal.id;
-        this.initParticles(w, h, layerState);
-      } else if (this.lastPaletteId !== pal.id) {
-        this.lastPaletteId = pal.id;
-        // Softly clear old palette trails so the new color harmony pops immediately
-        this.buffer.clear();
+    for (let i = 0; i < emitters.length; i++) {
+      const e = emitters[i];
+      const wp = getWaveParams(e, time);
+      const rx = nx - e.x;
+      const ry = ny - e.y;
+      const d = Math.hypot(rx, ry) + 1e-4;
+      const falloff = Math.exp(-d / wp.falloffNorm);
+      const weight = wp.weight * falloff;
+      const arg = d * wp.kNorm - wp.phaseOffset;
+      const s = Math.sin(arg);
+      const c = Math.cos(arg);
+
+      sum += s * weight;
+      gx += (c * rx / d) * weight;
+      gy += (c * ry / d) * weight;
+
+      if (weight > maxW && e.palette) {
+        maxW = weight;
+        domPal = e.palette;
       }
     }
 
-    spawnParticleAtSource(p, w, h, layerState, rng) {
-      const sx = layerState.x * w;
-      const sy = layerState.y * h;
-      const conc = layerState.depth; // 0 = wide across canvas, 1 = tightly concentrated at hand source
-      const maxSpread = Math.max(w, h) * (0.58 - conc * 0.52); // 58% down to 6% radius
-      const angle = rng() * Math.PI * 2;
-      const rad = Math.pow(rng(), 0.7 + conc * 1.4) * maxSpread;
+    const norm = Math.max(1, Math.sqrt(emitters.length));
+    return {
+      val: sum / norm,
+      dx: gx / norm,
+      dy: gy / norm,
+      domPal,
+    };
+  }
 
-      p.x = sx + Math.cos(angle) * rad;
-      p.y = sy + Math.sin(angle) * rad;
-      p.px = p.x;
-      p.py = p.y;
-      p.life = 0;
-      p.maxLife = Math.floor(70 + (1 - conc * 0.45) * 140 + rng() * 90);
-      p.speed = 1.6 + conc * 2.1 + rng() * 1.6;
-      p.colorBias = rng();
-    }
+  // ---------------------------------------------------------------------------
+  // Voronoi Helper: Zero-GC half-plane clipping with bounding-radius culling
+  // ---------------------------------------------------------------------------
+  let voronoiCap = 0;
+  let scratchIdx = null;
+  let scratchD2 = null;
 
-    initParticles(w, h, layerState) {
-      const rng = createRng(layerState.seed + 101);
-      const count = 1100;
-      this.particles = [];
-      for (let i = 0; i < count; i++) {
-        const p = { x: 0, y: 0, px: 0, py: 0, life: 0, maxLife: 120, speed: 2, colorBias: 0.5 };
-        this.spawnParticleAtSource(p, w, h, layerState, rng);
-        p.life = Math.floor(rng() * p.maxLife);
-        this.particles.push(p);
-      }
-    }
-
-    render(pg, layerState, globalState, isExport, mixCount) {
-      if (isExport && this.buffer) {
-        const ctx = pg.drawingContext;
-        ctx.save();
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        ctx.globalCompositeOperation = mixCount > 1 ? "screen" : "source-over";
-        ctx.globalAlpha = mixCount > 1 ? 0.94 : 1.0;
-        ctx.drawImage(this.buffer.elt, 0, 0, pg.width, pg.height);
-        ctx.restore();
-        return;
-      }
-
-      const w = pg.width;
-      const h = pg.height;
-      const pal = globalState.palette;
-      this.ensureBuffer(w, h, layerState, pal);
-
-      const bCtx = this.buffer.drawingContext;
-      const conc = layerState.depth; // 0..1 closeness to screen
-      const sx = layerState.x * w;
-      const sy = layerState.y * h;
-
-      // Transparent trail fade via destination-out so Flow mixes seamlessly over Voronoi & Waves!
-      bCtx.save();
-      bCtx.globalCompositeOperation = "destination-out";
-      const fadeAlpha = globalState.isSculpting && globalState.activeLayerId === "flow" ? 0.04 : 0.022;
-      bCtx.fillStyle = `rgba(0, 0, 0, ${fadeAlpha})`;
-      bCtx.fillRect(0, 0, w, h);
-      bCtx.restore();
-
-      // Closer hand = tighter Perlin noise curl + denser active particle count
-      const noiseScale = 0.002 + conc * 0.0085;
-      const activeCount = Math.floor(380 + conc * (this.particles.length - 380));
-      const tiltAngle = layerState.tilt * Math.PI * 0.85;
-      const timeOff = globalState.time * 0.08;
-      const pullRadius = Math.min(w, h) * (0.22 + (1 - conc) * 0.35);
-
-      noiseSeed(layerState.seed);
-      bCtx.save();
-      bCtx.lineCap = "round";
-
-      for (let i = 0; i < activeCount; i++) {
-        const p = this.particles[i];
-        p.px = p.x;
-        p.py = p.y;
-
-        const n = noise(p.x * noiseScale + timeOff, p.y * noiseScale - timeOff * 0.6);
-        let angle = n * Math.PI * 4 + tiltAngle;
-
-        // Hand pointer acts as the organic emission & curl source
-        const dx = p.x - sx;
-        const dy = p.y - sy;
-        const d = Math.hypot(dx, dy);
-        if (d < pullRadius && d > 1) {
-          const proximity = 1 - d / pullRadius;
-          const radialSpiral = Math.atan2(dy, dx) + (layerState.tilt >= 0 ? 0.85 : -0.85);
-          const blend = proximity * (0.28 + conc * 0.42);
-          angle = angle * (1 - blend) + radialSpiral * blend;
-        }
-
-        p.x += Math.cos(angle) * p.speed;
-        p.y += Math.sin(angle) * p.speed;
-        p.life++;
-
-        const normD = Math.min(1, d / (Math.max(w, h) * (0.72 - conc * 0.32)));
-        const tCol = Math.max(0.18, Math.min(0.99, 1 - normD * 0.72 + (p.colorBias - 0.5) * 0.24));
-        const [r, g, b] = samplePaletteRGB(pal, tCol);
-
-        const lifeFade = Math.sin((p.life / p.maxLife) * Math.PI);
-        const alpha = (0.28 + conc * 0.44) * Math.max(0.15, lifeFade);
-        bCtx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
-        bCtx.lineWidth = (0.9 + conc * 1.15) * (1.25 - normD * 0.55);
-
-        bCtx.beginPath();
-        bCtx.moveTo(p.px, p.py);
-        bCtx.lineTo(p.x, p.y);
-        bCtx.stroke();
-
-        if (p.x < -10 || p.x > w + 10 || p.y < -10 || p.y > h + 10 || p.life >= p.maxLife) {
-          this.spawnParticleAtSource(p, w, h, layerState, Math.random);
-        }
-      }
-      bCtx.restore();
-
-      // Composite transparent trail buffer cleanly onto stage
-      const ctx = pg.drawingContext;
-      ctx.save();
-      ctx.globalCompositeOperation = mixCount > 1 ? "screen" : "source-over";
-      ctx.globalAlpha = mixCount > 1 ? 0.94 : 1.0;
-      ctx.drawImage(this.buffer.elt, 0, 0, w, h);
-      ctx.restore();
+  function ensureVoronoiScratch(n) {
+    if (n > voronoiCap) {
+      voronoiCap = Math.max(128, n * 2);
+      scratchIdx = new Int16Array(voronoiCap);
+      scratchD2 = new Float32Array(voronoiCap);
     }
   }
 
-  // =========================================================================
-  // LAYER 2 · VORONOI CRYSTALS (Stained Glass Concentrating at Hand Source)
-  // =========================================================================
-  class VoronoiCrystalsLayer {
-    constructor() {
-      this.id = "voronoi";
-      this.buttonNum = 2;
-      this.name = "Voronoi Crystals";
-      this.shortName = "VORONOI";
-    }
+  function computeVoronoiCells(sites, w, h) {
+    const cells = [];
+    const pad = 2;
+    const n = sites.length;
+    ensureVoronoiScratch(n);
 
-    reset() {}
+    for (let i = 0; i < n; i++) {
+      const sA = sites[i];
+      let poly = [
+        { x: -pad, y: -pad },
+        { x: w + pad, y: -pad },
+        { x: w + pad, y: h + pad },
+        { x: -pad, y: h + pad },
+      ];
+      let maxR2 = Infinity;
 
-    computeCells(sites, w, h) {
-      const cells = [];
-      const pad = 2;
-      for (let i = 0; i < sites.length; i++) {
-        const sA = sites[i];
-        let poly = [
-          { x: -pad, y: -pad },
-          { x: w + pad, y: -pad },
-          { x: w + pad, y: h + pad },
-          { x: -pad, y: h + pad },
-        ];
-        for (let j = 0; j < sites.length; j++) {
-          if (i === j) continue;
-          const sB = sites[j];
-          const nx = sB.x - sA.x;
-          const ny = sB.y - sA.y;
-          const mx = (sA.x + sB.x) * 0.5;
-          const my = (sA.y + sB.y) * 0.5;
-          const c = nx * mx + ny * my;
+      // Populate distances into preallocated typed arrays (zero per-frame heap object churn)
+      for (let j = 0; j < n; j++) {
+        const dx = sites[j].x - sA.x;
+        const dy = sites[j].y - sA.y;
+        scratchIdx[j] = j;
+        scratchD2[j] = dx * dx + dy * dy;
+      }
+      // In-place insertion sort on typed arrays (very fast for N <= 128, zero allocations)
+      for (let a = 1; a < n; a++) {
+        const keyD = scratchD2[a];
+        const keyI = scratchIdx[a];
+        let b = a - 1;
+        while (b >= 0 && scratchD2[b] > keyD) {
+          scratchD2[b + 1] = scratchD2[b];
+          scratchIdx[b + 1] = scratchIdx[b];
+          b--;
+        }
+        scratchD2[b + 1] = keyD;
+        scratchIdx[b + 1] = keyI;
+      }
 
-          const out = [];
-          const len = poly.length;
-          if (len === 0) break;
-          for (let k = 0; k < len; k++) {
-            const p1 = poly[k];
-            const p2 = poly[(k + 1) % len];
-            const d1 = nx * p1.x + ny * p1.y - c;
-            const d2 = nx * p2.x + ny * p2.y - c;
-            if (d1 <= 0) {
-              out.push(p1);
-              if (d2 > 0) {
-                const t = d1 / (d1 - d2);
-                out.push({ x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t });
-              }
-            } else if (d2 <= 0) {
+      for (let m = 0; m < n; m++) {
+        const jIdx = scratchIdx[m];
+        if (jIdx === i) continue;
+        // Exact early-out: bisector sits at dist/2; if (dist/2)^2 > maxR2, cell cannot intersect it
+        if (scratchD2[m] > 4 * maxR2 + 1) break;
+
+        const sB = sites[jIdx];
+        const nx = sB.x - sA.x;
+        const ny = sB.y - sA.y;
+        const mx = (sA.x + sB.x) * 0.5;
+        const my = (sA.y + sB.y) * 0.5;
+        const c = nx * mx + ny * my;
+
+        const out = [];
+        const len = poly.length;
+        if (len === 0) break;
+        let clipped = false;
+        for (let k = 0; k < len; k++) {
+          const p1 = poly[k];
+          const p2 = poly[(k + 1) % len];
+          const d1 = nx * p1.x + ny * p1.y - c;
+          const d2 = nx * p2.x + ny * p2.y - c;
+          if (d1 <= 0) {
+            out.push(p1);
+            if (d2 > 0) {
+              const t = d1 / (d1 - d2);
+              out.push({ x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t });
+              clipped = true;
+            }
+          } else {
+            clipped = true;
+            if (d2 <= 0) {
               const t = d1 / (d1 - d2);
               out.push({ x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t });
             }
           }
-          poly = out;
         }
-        if (poly.length >= 3) {
-          cells.push({ site: sA, poly });
+        poly = out;
+
+        if (clipped && poly.length >= 3) {
+          let r2 = 0;
+          for (let k = 0; k < poly.length; k++) {
+            const vx = poly[k].x - sA.x;
+            const vy = poly[k].y - sA.y;
+            const vr2 = vx * vx + vy * vy;
+            if (vr2 > r2) r2 = vr2;
+          }
+          maxR2 = r2;
         }
       }
-      return cells;
+
+      if (poly.length >= 3) {
+        cells.push({ site: sA, poly });
+      }
+    }
+    return cells;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main Coupled Generative Art Engine
+  // ---------------------------------------------------------------------------
+  window.createCoupledArtEngine = function createCoupledArtEngine() {
+    // Dual rotating trail buffers guarantee 100% alpha=0 garbage collection of old Flow shadows in O(1)
+    const FLOW_GC_FRAMES = 220; // ~3.6s per full dissolve & clear cycle
+    let flowFront = null;
+    let flowBack = null;
+    let flowDims = "";
+    let flowTick = 0;
+    let particles = [];
+
+    let waveFieldG = null;
+    let waveKey = "";
+    let lastWaveSignature = "";
+    let waveFrameTick = 0;
+
+    // Cached dynamic Voronoi sites for cross-layer Flow refraction each frame
+    let activeCrystalSites = [];
+
+    function ensureFlowBuffer(w, h) {
+      const dims = `${w}x${h}`;
+      if (!flowFront || !flowBack || flowDims !== dims) {
+        if (flowFront) flowFront.remove();
+        if (flowBack) flowBack.remove();
+        flowFront = createGraphics(w, h);
+        flowFront.pixelDensity(1);
+        flowFront.clear();
+        flowBack = createGraphics(w, h);
+        flowBack.pixelDensity(1);
+        flowBack.clear();
+        flowDims = dims;
+        flowTick = 0;
+        particles = [];
+      }
     }
 
-    render(pg, layerState, globalState, isExport, mixCount) {
-      const w = pg.width;
-      const h = pg.height;
-      const ctx = pg.drawingContext;
-      const pal = globalState.palette;
-      const rng = createRng(layerState.seed + 303);
+    function clearFlowTrails() {
+      if (flowFront) flowFront.clear();
+      if (flowBack) flowBack.clear();
+      flowTick = 0;
+      particles = [];
+    }
 
-      const sx = layerState.x * w;
-      const sy = layerState.y * h;
-      const conc = layerState.depth; // 0 = few wide shards, 1 = dense crystal cluster at hand source
-      const rot = layerState.tilt * 0.9;
+    // Build dynamic Voronoi site positions warped by Wave Emitters & pushed by Carve Zones
+    function buildCrystalSites(comp, w, h, time) {
+      const nuclei = comp.crystalNuclei;
+      if (nuclei.length === 0) return [];
 
-      // Depth drives crystal count (14..42) AND gravitational concentration around the hand pointer!
-      const count = Math.floor(14 + conc * 28);
-      const maxRadius = Math.hypot(w, h) * 0.62;
       const sites = [];
+      // User-planted crystal nuclei (physically warped by Wave Emitters + Carve Zones!)
+      for (let i = 0; i < nuclei.length; i++) {
+        const n = nuclei[i];
+        let nx = n.x;
+        let ny = n.y;
 
-      for (let i = 0; i < count; i++) {
-        // Golden-angle spiral distribution anchored at the hand source
-        const frac = (i + 0.5) / count;
-        const theta = i * 2.3999632 + rot + (rng() - 0.5) * 0.35;
-        // Higher concentration pulls facets tightly toward the hand pointer (nonlinear power curve)
-        const radialExponent = 0.55 + conc * 1.65;
-        const distNorm = Math.pow(frac, radialExponent);
-        const drift = Math.sin(globalState.time * 0.45 + i * 1.9) * (0.012 * (1.2 - conc * 0.5));
-        const r = (distNorm + drift) * maxRadius * (1.08 - conc * 0.38);
+        // Subtle organic breathing
+        nx += Math.sin(time * 0.55 + n.phase) * 0.004;
+        ny += Math.cos(time * 0.48 + n.phase * 1.3) * 0.004;
 
-        const x = sx + Math.cos(theta) * r;
-        const y = sy + Math.sin(theta) * r;
+        // Cross-layer physics #2: Wave Emitters physically ripple/displace crystal vertices!
+        if (comp.waveEmitters.length > 0) {
+          const wf = evaluateWaveField(comp.waveEmitters, nx, ny, time);
+          const warpAmt = 0.022 * (0.65 + n.depth * 0.55);
+          nx += wf.dx * warpAmt;
+          ny += wf.dy * warpAmt;
+        }
 
         sites.push({
-          x,
-          y,
-          toneBias: rng(),
-          pulsePhase: rng() * Math.PI * 2,
+          x: nx * w,
+          y: ny * h,
+          nx,
+          ny,
+          depth: n.depth,
+          speed: n.speed,
+          palette: n.palette,
+          toneBias: n.toneBias,
+          isAnchor: false,
+          refractAngle: (n.toneBias - 0.5) * 1.35 + (n.speed * 0.45),
         });
       }
 
-      const cells = this.computeCells(sites, w, h);
-      const maxDist = Math.hypot(w, h) * (0.85 - conc * 0.32);
-      const [rHi, gHi, bHi] = samplePaletteRGB(pal, 0.97);
+      // Keep 4 neutral dark outer framing anchors so each planted shard keeps its own territory & color cleanly
+      if (nuclei.length < 14) {
+        const anchors = [
+          { nx: -0.08, ny: -0.08 },
+          { nx: 1.08, ny: -0.08 },
+          { nx: 1.08, ny: 1.08 },
+          { nx: -0.08, ny: 1.08 },
+        ];
+        for (let i = 0; i < anchors.length; i++) {
+          sites.push({
+            x: anchors[i].nx * w,
+            y: anchors[i].ny * h,
+            nx: anchors[i].nx,
+            ny: anchors[i].ny,
+            depth: 0.1,
+            speed: 0,
+            palette: null, // Neutral dark framing facet (never steals color from user shards)
+            toneBias: 0.08 + i * 0.04,
+            isAnchor: true,
+            refractAngle: 0.25,
+          });
+        }
+      }
+
+      return sites;
+    }
+
+    function renderVoronoiLayer(pg, comp, state, isExport, activeCount, isOverlay) {
+      const sites = activeCrystalSites;
+      if (sites.length < 2) return;
+
+      const w = pg.width;
+      const h = pg.height;
+      const ctx = pg.drawingContext;
+      const cells = computeVoronoiCells(sites, w, h);
 
       ctx.save();
-      // Slightly richer base when solo; balanced translucency when mixed
-      const fillAlpha = mixCount > 1 ? 0.84 : 0.96;
+      // Scale bevel stroke width proportionately so 4K exports match live visual weight
+      const strokeScale = Math.max(1, Math.min(w, h) / 540);
+      // When Voronoi sits ON TOP of Waves or Flow (isOverlay), render as translucent backlit stained glass
+      // so lower layers shine cleanly through the colored crystal facets!
+      const fillAlpha = isOverlay ? 0.56 : activeCount > 1 ? 0.86 : 0.95;
+      const anchorAlpha = isOverlay ? 0.16 : fillAlpha * 0.82;
 
       for (let i = 0; i < cells.length; i++) {
         const { site, poly } = cells[i];
-        const dToSource = Math.hypot(site.x - sx, site.y - sy);
-        const prox = Math.max(0, 1 - dToSource / maxDist);
-        const pulse = Math.sin(globalState.time * 1.1 + site.pulsePhase) * 0.04;
-        const tBase = Math.max(
-          0.06,
-          Math.min(0.95, Math.pow(prox, 1.15) * (0.72 + conc * 0.22) + site.toneBias * 0.24 + pulse)
-        );
-        const tDeep = Math.max(0.02, tBase - 0.26);
-
-        const [rA, gA, bA] = samplePaletteRGB(pal, tBase);
-        const [rB, gB, bB] = samplePaletteRGB(pal, tDeep);
-
-        const facetGrad = ctx.createLinearGradient(
-          sx,
-          sy,
-          site.x + (site.x - sx) * 0.55,
-          site.y + (site.y - sy) * 0.55
-        );
-        facetGrad.addColorStop(0, `rgba(${rA},${gA},${bA},${fillAlpha})`);
-        facetGrad.addColorStop(1, `rgba(${rB},${gB},${bB},${fillAlpha})`);
 
         ctx.beginPath();
         ctx.moveTo(poly[0].x, poly[0].y);
@@ -388,143 +432,191 @@
           ctx.lineTo(poly[k].x, poly[k].y);
         }
         ctx.closePath();
+
+        if (site.isAnchor || !site.palette) {
+          // Neutral dark glass framing around outer edges (nearly transparent when Voronoi is on top)
+          ctx.fillStyle = `rgba(11, 13, 19, ${anchorAlpha})`;
+          ctx.fill();
+          ctx.strokeStyle = isOverlay ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.08)";
+          ctx.lineWidth = 0.9 * strokeScale;
+          ctx.stroke();
+          continue;
+        }
+
+        // Each planted shard permanently renders with its own baked palette!
+        const pal = site.palette;
+        const [rHi, gHi, bHi] = samplePaletteRGB(pal, 0.96);
+
+        let waveBoost = 0;
+        if (comp.waveEmitters.length > 0) {
+          const wf = evaluateWaveField(comp.waveEmitters, site.nx, site.ny, state.time);
+          waveBoost = wf.val * 0.16;
+        }
+
+        const baseT = Math.max(0.32, Math.min(0.94, 0.36 + site.depth * 0.4 + site.toneBias * 0.22 + waveBoost));
+        const edgeT = Math.max(0.08, baseT - 0.28);
+
+        const [rA, gA, bA] = samplePaletteRGB(pal, baseT);
+        const [rB, gB, bB] = samplePaletteRGB(pal, edgeT);
+
+        const gx2 = site.x + Math.cos(site.refractAngle) * Math.min(w, h) * 0.32;
+        const gy2 = site.y + Math.sin(site.refractAngle) * Math.min(w, h) * 0.32;
+        const facetGrad = ctx.createLinearGradient(site.x, site.y, gx2, gy2);
+        facetGrad.addColorStop(0, `rgba(${rA},${gA},${bA},${fillAlpha})`);
+        facetGrad.addColorStop(1, `rgba(${rB},${gB},${bB},${fillAlpha})`);
+
         ctx.fillStyle = facetGrad;
         ctx.fill();
 
-        // Luminous stained-glass leading / facet edge
-        ctx.strokeStyle = `rgba(${rHi},${gHi},${bHi},${0.16 + prox * (0.35 + conc * 0.25)})`;
-        ctx.lineWidth = (isExport ? 2.2 : 1.3) * (0.85 + prox * 0.4);
+        const edgeAlpha = 0.24 + site.depth * 0.36 + site.speed * 0.18;
+        ctx.strokeStyle = `rgba(${rHi},${gHi},${bHi},${Math.min(0.78, edgeAlpha)})`;
+        ctx.lineWidth = 1.25 * strokeScale * (0.9 + site.depth * 0.45);
         ctx.stroke();
       }
 
-      // Crystalline light bloom directly at the hand pointer source
-      const bloomR = Math.min(w, h) * (0.48 - conc * 0.22);
-      const bloom = ctx.createRadialGradient(sx, sy, 0, sx, sy, bloomR);
-      bloom.addColorStop(0, `rgba(${rHi},${gHi},${bHi},${0.22 + conc * 0.24})`);
-      bloom.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = bloom;
-      ctx.fillRect(0, 0, w, h);
       ctx.restore();
     }
-  }
 
-  // =========================================================================
-  // LAYER 3 · WAVE FUNCTION (Interference Ripples Radiating from Hand Source)
-  // =========================================================================
-  class WaveFunctionLayer {
-    constructor() {
-      this.id = "waves";
-      this.buttonNum = 3;
-      this.name = "Wave Ripples";
-      this.shortName = "WAVES";
-      this.fieldG = null;
-      this.lastKey = "";
-    }
+    function renderWavesLayer(pg, comp, state, isExport, activeCount, isOverlay) {
+      // Include live wave preview emitter while user is holding pinch in Waves mode
+      const emitters = comp.liveWavePreview
+        ? comp.waveEmitters.concat([comp.liveWavePreview])
+        : comp.waveEmitters;
 
-    reset() {}
+      if (emitters.length === 0) return;
 
-    render(pg, layerState, globalState, isExport, mixCount) {
       const w = pg.width;
       const h = pg.height;
-      const scale = isExport ? 2 : 4;
+      // Live preview uses scale=6 (fast for ml5); 4K export uses crisp 1280x720 simulation grid (scale=3)
+      const scale = isExport ? (Math.max(w, h) >= 3000 ? 3 : 2) : 6;
       const gw = Math.max(2, Math.floor(w / scale));
       const gh = Math.max(2, Math.floor(h / scale));
 
       let targetG;
+      let needsRecompute = true;
+      const emitterSig = emitters.map((e) => (e.palette ? e.palette.id : "")).join(",");
+      const sig = `${gw}x${gh}:${emitterSig}:${activeCount}`;
+
       if (isExport) {
         targetG = createGraphics(gw, gh);
         targetG.pixelDensity(1);
       } else {
         const key = `${gw}x${gh}`;
-        if (!this.fieldG || this.lastKey !== key) {
-          if (this.fieldG) this.fieldG.remove();
-          this.fieldG = createGraphics(gw, gh);
-          this.fieldG.pixelDensity(1);
-          this.lastKey = key;
+        if (!waveFieldG || waveKey !== key) {
+          if (waveFieldG) waveFieldG.remove();
+          waveFieldG = createGraphics(gw, gh);
+          waveFieldG.pixelDensity(1);
+          waveKey = key;
+          lastWaveSignature = "";
         }
-        targetG = this.fieldG;
-      }
-
-      const pal = globalState.palette;
-      const conc = layerState.depth; // 0 = thin/dull ambient ripples, 1 = dense concentrated waves
-
-      // Cap palette highlight stop so white crests never wash out Flow or Voronoi layers
-      const peakTone = mixCount > 1 ? 0.48 + conc * 0.36 : 0.62 + conc * 0.3;
-      const lutR = new Uint8Array(256);
-      const lutG = new Uint8Array(256);
-      const lutB = new Uint8Array(256);
-      for (let i = 0; i < 256; i++) {
-        const t = Math.pow(i / 255, 1.35) * peakTone;
-        const [r, g, b] = samplePaletteRGB(pal, t);
-        lutR[i] = r;
-        lutG[i] = g;
-        lutB[i] = b;
-      }
-
-      // Primary emitter sits directly at the hand pointer; twin interference node orbits closer as depth increases
-      const s1x = gw * layerState.x;
-      const s1y = gh * layerState.y;
-      const twinDist = Math.min(gw, gh) * (0.36 - conc * 0.24);
-      const twinAngle = layerState.tilt * Math.PI * 0.9 + (layerState.seed % 360) * 0.01745;
-      const s2x = s1x + Math.cos(twinAngle) * twinDist;
-      const s2y = s1y + Math.sin(twinAngle) * twinDist;
-
-      // Closer hand -> higher spatial wave frequency (more concentrated interference bands)
-      const minDim = Math.min(gw, gh);
-      const kWave = (0.09 + conc * 0.24) * (220 / Math.max(110, minDim));
-      const phase = globalState.time * (1.35 + conc * 1.25);
-
-      // Lower depth thins out the bright crests (higher power) and dulls opacity;
-      // higher depth fills out denser, brighter interference bands near the hand source.
-      const crestSharpness = 4.2 - conc * 2.0; // ~4.2 (razor-thin) at depth 0 -> ~2.2 at depth 1
-      const falloffRadius = Math.hypot(gw, gh) * (0.62 - conc * 0.2);
-      const depthGain = mixCount > 1 ? 0.26 + conc * 0.64 : 0.48 + conc * 0.52;
-      const troughFloor = mixCount > 1 ? 0.0 : 0.08;
-
-      targetG.loadPixels();
-      const pix = targetG.pixels;
-      let idx = 0;
-      for (let y = 0; y < gh; y++) {
-        const dy1 = y - s1y;
-        const dy2 = y - s2y;
-        const dy1Sq = dy1 * dy1;
-        const dy2Sq = dy2 * dy2;
-
-        for (let x = 0; x < gw; x++) {
-          const dx1 = x - s1x;
-          const dx2 = x - s2x;
-
-          const d1 = Math.sqrt(dx1 * dx1 + dy1Sq);
-          const d2 = Math.sqrt(dx2 * dx2 + dy2Sq);
-
-          const w1 = Math.sin(d1 * kWave - phase);
-          const w2 = Math.sin(d2 * kWave - phase * 1.04);
-
-          // Constructive crest normalized to 0..1, sharpened so low depth thins white peaks cleanly
-          const rawCrest = 0.5 + 0.5 * ((w1 + w2) * 0.5);
-          const thinned = Math.pow(rawCrest, crestSharpness);
-          const radialFade = Math.exp(-d1 / falloffRadius);
-          const energy = thinned * (0.22 + 0.78 * radialFade);
-
-          const lutIdx = Math.max(0, Math.min(255, Math.floor(energy * 255)));
-          const alphaNorm = Math.min(1, troughFloor + energy * depthGain);
-
-          pix[idx] = lutR[lutIdx];
-          pix[idx + 1] = lutG[lutIdx];
-          pix[idx + 2] = lutB[lutIdx];
-          pix[idx + 3] = Math.floor(alphaNorm * 255);
-          idx += 4;
+        targetG = waveFieldG;
+        waveFrameTick++;
+        // Update wave pixels every other frame when idle, always immediately while placing or changing state
+        if (!comp.liveWavePreview && lastWaveSignature === sig && waveFrameTick % 2 === 1) {
+          needsRecompute = false;
         }
+        lastWaveSignature = sig;
       }
-      targetG.updatePixels();
+
+      // Track both average and peak depth so close emitters stay bold even alongside subtle far ones
+      let avgDepth = 0;
+      let maxDepth = 0;
+      for (let i = 0; i < emitters.length; i++) {
+        avgDepth += emitters[i].depth;
+        if (emitters[i].depth > maxDepth) maxDepth = emitters[i].depth;
+      }
+      avgDepth /= emitters.length;
+
+      if (needsRecompute) {
+        const minDim = Math.min(gw, gh);
+        const diag = Math.hypot(gw, gh);
+
+        // Each wave emitter uses shared wave physics parameters + its own baked palette
+        const preEmitters = emitters.map((e) => {
+          const wp = getWaveParams(e, state.time);
+          const ePal = e.palette || state.palette;
+          const ePeak = activeCount > 1 ? 0.54 + e.depth * 0.4 : 0.68 + e.depth * 0.3;
+          const [rLo, gLo, bLo] = samplePaletteRGB(ePal, ePeak * 0.3);
+          const [rHi, gHi, bHi] = samplePaletteRGB(ePal, ePeak);
+          return {
+            x: e.x * gw,
+            y: e.y * gh,
+            depth: e.depth,
+            k: wp.kNorm / Math.max(110, minDim),
+            phase: wp.phaseOffset,
+            falloff: diag * wp.falloffNorm,
+            weight: wp.weight,
+            rLo, gLo, bLo,
+            rHi, gHi, bHi,
+          };
+        });
+
+        // Sub-linear normalization lets constructive superpositions between 2+ origins shine brighter than single waves
+        const countNorm = Math.max(0.88, Math.pow(preEmitters.length, 0.62));
+        const troughFloor = activeCount > 1 ? 0.0 : 0.06;
+
+        targetG.loadPixels();
+        const pix = targetG.pixels;
+        let idx = 0;
+
+        for (let y = 0; y < gh; y++) {
+          for (let x = 0; x < gw; x++) {
+            let sum = 0;
+            let maxEnv = 0;
+            let depthAcc = 0;
+            let weightAcc = 0;
+            let rAcc = 0, gAcc = 0, bAcc = 0, cW = 0;
+
+            for (let i = 0; i < preEmitters.length; i++) {
+              const e = preEmitters[i];
+              const dx = x - e.x;
+              const dy = y - e.y;
+              const d = Math.sqrt(dx * dx + dy * dy);
+              const env = Math.exp(-d / e.falloff);
+              const sVal = Math.sin(d * e.k - e.phase);
+              const wContrib = env * e.weight;
+              sum += sVal * wContrib;
+              depthAcc += e.depth * wContrib;
+              weightAcc += wContrib;
+              if (env > maxEnv) maxEnv = env;
+
+              // Blend each emitter's baked color proportionally to its local wave contribution
+              const cBias = (0.25 + 0.75 * (0.5 + 0.5 * sVal)) * wContrib;
+              const toneMix = Math.max(0, sVal);
+              rAcc += (e.rLo + (e.rHi - e.rLo) * toneMix) * cBias;
+              gAcc += (e.gLo + (e.gHi - e.gLo) * toneMix) * cBias;
+              bAcc += (e.bLo + (e.bHi - e.bLo) * toneMix) * cBias;
+              cW += cBias;
+            }
+
+            const localDepth = weightAcc > 1e-5 ? depthAcc / weightAcc : avgDepth;
+            // Closer hand -> lower crestPower (1.35 = thicker, bolder bands); far hand -> thin delicate lines (4.2)
+            const crestPower = 4.2 - localDepth * 2.85;
+            const localGain = activeCount > 1 ? 0.3 + localDepth * 0.68 : 0.5 + localDepth * 0.5;
+
+            const raw = Math.max(-1, Math.min(1, sum / countNorm));
+            const crest = Math.pow(0.5 + 0.5 * raw, crestPower);
+            const energy = Math.min(1, crest * (0.24 + 0.76 * maxEnv));
+            const alphaNorm = Math.min(1, troughFloor + energy * localGain);
+
+            const invC = cW > 1e-5 ? 1 / cW : 0;
+            const bright = 0.28 + 0.72 * Math.pow(energy, 0.65);
+            pix[idx] = Math.min(255, Math.floor(rAcc * invC * bright));
+            pix[idx + 1] = Math.min(255, Math.floor(gAcc * invC * bright));
+            pix[idx + 2] = Math.min(255, Math.floor(bAcc * invC * bright));
+            pix[idx + 3] = Math.floor(alphaNorm * 255);
+            idx += 4;
+          }
+        }
+        targetG.updatePixels();
+      }
 
       const ctx = pg.drawingContext;
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      // Screen blend with depth-scaled opacity keeps ripples subtle at low depth and vibrant up close
-      ctx.globalCompositeOperation = mixCount > 1 ? "screen" : "source-over";
-      ctx.globalAlpha = mixCount > 1 ? 0.42 + conc * 0.44 : 1.0;
+      ctx.globalCompositeOperation = isOverlay ? "screen" : "source-over";
+      ctx.globalAlpha = isOverlay ? 0.5 + maxDepth * 0.46 : 1.0;
       ctx.drawImage(targetG.elt, 0, 0, w, h);
       ctx.restore();
 
@@ -532,41 +624,389 @@
         targetG.remove();
       }
     }
-  }
 
-  /**
-   * Composite all enabled layers in optimal visual order:
-   *   Backdrop -> Voronoi Crystals (glass substrate) -> Wave Function (caustic screen) -> Flow Field (luminous trails)
-   */
-  window.createArtMixer = function createArtMixer() {
-    const layers = {
-      flow: new FlowFieldLayer(),
-      voronoi: new VoronoiCrystalsLayer(),
-      waves: new WaveFunctionLayer(),
-    };
+    // Spawn a particle directly along one of the user's painted Flow Currents!
+    function spawnFlowParticle(p, currents, w, h) {
+      if (currents.length === 0) return;
+      const stroke = currents[Math.floor(Math.random() * currents.length)];
+      if (!stroke.points || stroke.points.length === 0) return;
+      const pt = stroke.points[Math.floor(Math.random() * stroke.points.length)];
 
-    const drawOrder = ["voronoi", "waves", "flow"];
+      // Closer hand (higher depth) = tighter concentration right along the painted current
+      const spread = Math.min(w, h) * (0.14 - pt.depth * 0.115 + 0.012);
+      const ang = Math.random() * Math.PI * 2;
+      const rad = Math.pow(Math.random(), 0.7 + pt.depth * 1.2) * spread;
+
+      p.x = pt.x * w + Math.cos(ang) * rad;
+      p.y = pt.y * h + Math.sin(ang) * rad;
+      p.px = p.x;
+      p.py = p.y;
+      p.vx = pt.vx * 0.65;
+      p.vy = pt.vy * 0.65;
+      // Calm, meditative pace matching Voronoi & Waves while still rewarding fast hand flicks
+      p.speed = 0.62 + pt.speed * 1.25 + pt.depth * 0.5 + Math.random() * 0.42;
+      p.depth = pt.depth;
+      p.strokeEnergy = pt.speed;
+      p.palette = stroke.palette || null;
+      p.colorBias = Math.random();
+      p.life = 0;
+      // Long unbroken lifetimes so each particle weaves an extended silk ribbon
+      p.maxLife = Math.floor(210 + (1 - pt.depth * 0.25) * 200 + Math.random() * 140);
+      p.cellId = -1;
+      p.refractFlash = 0;
+    }
+
+    // Nearest Voronoi crystal cell lookup for optical refraction physics
+    function findNearestCrystalCell(px, py) {
+      if (activeCrystalSites.length < 2) return -1;
+      let bestIdx = -1;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < activeCrystalSites.length; i++) {
+        const s = activeCrystalSites[i];
+        const dx = px - s.x;
+        const dy = py - s.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
+    }
+
+    function renderFlowLayer(pg, comp, state, isExport, activeCount, isOverlay) {
+      const currents = comp.liveFlowStroke
+        ? comp.flowCurrents.concat([comp.liveFlowStroke])
+        : comp.flowCurrents;
+
+      if (currents.length === 0) {
+        if ((flowFront || flowBack) && !isExport) {
+          clearFlowTrails();
+        }
+        return;
+      }
+
+      const backAlpha = Math.pow(Math.max(0, 1 - flowTick / FLOW_GC_FRAMES), 1.35);
+
+      if (isExport && flowFront) {
+        const ctx = pg.drawingContext;
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.globalCompositeOperation = "source-over";
+        if (flowBack && backAlpha > 0.01) {
+          ctx.globalAlpha = 0.96 * backAlpha;
+          ctx.drawImage(flowBack.elt, 0, 0, pg.width, pg.height);
+        }
+        ctx.globalAlpha = 0.96;
+        ctx.drawImage(flowFront.elt, 0, 0, pg.width, pg.height);
+        ctx.restore();
+        return;
+      }
+
+      const w = pg.width;
+      const h = pg.height;
+      ensureFlowBuffer(w, h);
+
+      // Rotate & garbage-collect the fully dissolved back buffer every FLOW_GC_FRAMES -> exact alpha = 0!
+      flowTick++;
+      if (flowTick >= FLOW_GC_FRAMES) {
+        flowBack.clear();
+        const tmp = flowFront;
+        flowFront = flowBack;
+        flowBack = tmp;
+        flowTick = 0;
+      }
+
+      // Lean particle count + batched Canvas 2D stroke buckets keeps main thread free for ml5.handPose
+      const totalControlPts = currents.reduce((acc, s) => acc + s.points.length, 0);
+      const desiredCount = Math.min(580, 180 + totalControlPts * 11);
+      while (particles.length < desiredCount) {
+        const p = {};
+        spawnFlowParticle(p, currents, w, h);
+        p.life = Math.floor(Math.random() * p.maxLife);
+        particles.push(p);
+      }
+      if (particles.length > desiredCount) {
+        particles.length = desiredCount;
+      }
+
+      const bCtx = flowFront.drawingContext;
+      // Integer-safe stepped fade (every 3 frames at 0.03) avoids 8-bit alpha stalling while keeping long trails
+      if (flowTick % 3 === 0) {
+        bCtx.save();
+        bCtx.globalCompositeOperation = "destination-out";
+        bCtx.fillStyle = "rgba(0, 0, 0, 0.03)";
+        bCtx.fillRect(0, 0, w, h);
+        bCtx.restore();
+      }
+
+      const minDim = Math.min(w, h);
+      // Slower Perlin curl evolution matching the calm breathing tempo of Voronoi & Waves
+      const timeOff = state.time * 0.032;
+
+      // Flatten sampled current attractors for fast per-particle field lookup
+      const fieldNodes = [];
+      for (let s = 0; s < currents.length; s++) {
+        const pts = currents[s].points;
+        const step = Math.max(1, Math.floor(pts.length / 10));
+        for (let k = 0; k < pts.length; k += step) {
+          const pt = pts[k];
+          fieldNodes.push({
+            x: pt.x * w,
+            y: pt.y * h,
+            vx: pt.vx,
+            vy: pt.vy,
+            depth: pt.depth,
+            speed: pt.speed,
+            radius: minDim * (0.28 - pt.depth * 0.14),
+          });
+        }
+      }
+
+      const hasWaves = comp.waveEmitters.length > 0;
+      const hasCrystals = activeCrystalSites.length >= 2;
+
+      // Order-aware coupling: if Voronoi shards sit ABOVE Waves, glass dampens wave influence on Flow;
+      // if Waves sit ABOVE Shards (or solo), Flow visibly surfs the wave fronts & harmonizes on crests!
+      const order = comp.layerOrder && comp.layerOrder.length > 0 ? comp.layerOrder : ["voronoi", "waves", "flow"];
+      const wavePos = order.indexOf("waves");
+      const voronoiPos = order.indexOf("voronoi");
+      const shardsAboveWaves = hasCrystals && hasWaves && voronoiPos > wavePos;
+      const waveForceGain = shardsAboveWaves ? 0.35 : 1.45;
+      const waveSpeedGain = shardsAboveWaves ? 0.1 : 0.42;
+
+      // O(1) per-particle bucketing by (flowPalette, underlyingShardPalette) -> ~10-20 draw calls total!
+      const BUCKETS = 3;
+      const paletteBuckets = new Map();
+
+      function getPaletteBucket(flowPal, bgPal) {
+        const key = bgPal ? `${flowPal.id}|${bgPal.id}` : flowPal.id;
+        let entry = paletteBuckets.get(key);
+        if (!entry) {
+          entry = { pal: flowPal, bgPal, segs: [[], [], []], prism: [] };
+          paletteBuckets.set(key, entry);
+        }
+        return entry;
+      }
+
+      noiseSeed(comp.seed);
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.px = p.x;
+        p.py = p.y;
+
+        let fx = 0;
+        let fy = 0;
+        let wSum = 0;
+
+        for (let n = 0; n < fieldNodes.length; n++) {
+          const node = fieldNodes[n];
+          const dx = p.x - node.x;
+          const dy = p.y - node.y;
+          const d2 = dx * dx + dy * dy;
+          const r2 = node.radius * node.radius;
+          if (d2 < r2) {
+            const d = Math.sqrt(d2);
+            const infl = 1 - d / node.radius;
+            const wt = infl * infl;
+            fx += (node.vx * 1.45 - (dx / (d + 8)) * 0.25) * wt;
+            fy += (node.vy * 1.45 - (dy / (d + 8)) * 0.25) * wt;
+            wSum += wt;
+          }
+        }
+
+        const nVal = noise(p.x * 0.0032 + timeOff, p.y * 0.0032 - timeOff * 0.5);
+        const nAng = nVal * Math.PI * 4;
+        const nxDir = Math.cos(nAng);
+        const nyDir = Math.sin(nAng);
+
+        if (wSum > 0.001) {
+          const inv = 1 / wSum;
+          const blend = Math.min(0.86, 0.45 + wSum * 0.35);
+          fx = fx * inv * blend + nxDir * (1 - blend);
+          fy = fy * inv * blend + nyDir * (1 - blend);
+        } else {
+          fx = nxDir;
+          fy = nyDir;
+        }
+
+        let waveCrest = 0;
+        let waveDomPal = null;
+        if (hasWaves) {
+          const wf = evaluateWaveField(comp.waveEmitters, p.x / w, p.y / h, state.time);
+          fx += wf.dx * waveForceGain;
+          fy += wf.dy * waveForceGain;
+          waveCrest = Math.max(0, wf.val);
+          waveDomPal = wf.domPal;
+        }
+
+        const fLen = Math.hypot(fx, fy) || 1;
+        // Higher velocity inertia produces long sweeping arcs; riding unshielded wave crests surges Flow gently
+        const targetSpd = p.speed * (1 + waveCrest * waveSpeedGain);
+        p.vx = p.vx * 0.8 + (fx / fLen) * targetSpd * 0.2;
+        p.vy = p.vy * 0.8 + (fy / fLen) * targetSpd * 0.2;
+
+        if (hasCrystals) {
+          const newCell = findNearestCrystalCell(p.x + p.vx, p.y + p.vy);
+          if (p.cellId !== -1 && newCell !== -1 && newCell !== p.cellId) {
+            const site = activeCrystalSites[newCell];
+            // Shards on top refract Flow more strongly than shards buried beneath Waves
+            const refractScale = shardsAboveWaves ? 0.65 : 0.45;
+            const ang = site ? site.refractAngle * refractScale : 0.45;
+            const cs = Math.cos(ang);
+            const sn = Math.sin(ang);
+            const rvx = p.vx * cs - p.vy * sn;
+            const rvy = p.vx * sn + p.vy * cs;
+            p.vx = rvx * 1.12;
+            p.vy = rvy * 1.12;
+            p.refractFlash = 1.0;
+          }
+          p.cellId = newCell;
+        }
+
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life++;
+
+        // Order-aware O(1) color harmony: top-most substrate layer (Waves vs Shards) colors nearby Flow
+        const bgSite = hasCrystals && p.cellId >= 0 ? activeCrystalSites[p.cellId] : null;
+        const shardPal = bgSite && !bgSite.isAnchor ? bgSite.palette : null;
+        let bgPal = shardPal;
+        if (!shardsAboveWaves && waveDomPal && waveCrest > 0.22) {
+          bgPal = waveDomPal;
+        } else if (!bgPal && waveDomPal && waveCrest > 0.18) {
+          bgPal = waveDomPal;
+        }
+        const pPal = p.palette || state.palette;
+        const bucket = getPaletteBucket(pPal, bgPal);
+
+        if (p.refractFlash > 0.35) {
+          bucket.prism.push(p.px, p.py, p.x, p.y);
+        } else {
+          const speedGlow = Math.min(0.28, p.strokeEnergy * 0.3);
+          const crestGlow = shardsAboveWaves ? waveCrest * 0.06 : waveCrest * 0.26;
+          const tCol = Math.max(
+            0.22,
+            Math.min(0.99, 0.38 + p.depth * 0.38 + (p.colorBias - 0.5) * 0.24 + speedGlow + crestGlow)
+          );
+          const bIdx = Math.min(BUCKETS - 1, Math.floor(((tCol - 0.22) / 0.78) * BUCKETS));
+          bucket.segs[bIdx].push(p.px, p.py, p.x, p.y);
+        }
+
+        p.refractFlash *= 0.82;
+
+        if (p.x < -12 || p.x > w + 12 || p.y < -12 || p.y > h + 12 || p.life >= p.maxLife) {
+          spawnFlowParticle(p, currents, w, h);
+        }
+      }
+
+      // Draw all background-harmonized Flow trails in minimal batched Canvas calls (HSL harmony runs once per bucket!)
+      bCtx.save();
+      bCtx.lineCap = "round";
+      for (const entry of paletteBuckets.values()) {
+        const ep = entry.pal;
+        const bgp = entry.bgPal;
+        for (let b = 0; b < BUCKETS; b++) {
+          const segs = entry.segs[b];
+          if (segs.length === 0) continue;
+          const frac = (b + 0.5) / BUCKETS;
+          const [r, g, bCol] = harmonizeFlowRgb(ep, bgp, frac);
+          bCtx.strokeStyle = `rgba(${r},${g},${bCol},${0.28 + frac * 0.32})`;
+          bCtx.lineWidth = 1.1 + frac * 0.95;
+          bCtx.beginPath();
+          for (let k = 0; k < segs.length; k += 4) {
+            bCtx.moveTo(segs[k], segs[k + 1]);
+            bCtx.lineTo(segs[k + 2], segs[k + 3]);
+          }
+          bCtx.stroke();
+        }
+
+        if (entry.prism.length > 0) {
+          const [rHi, gHi, bHi] = harmonizeFlowRgb(ep, bgp, 1.0);
+          bCtx.strokeStyle = `rgba(${rHi},${gHi},${bHi},0.82)`;
+          bCtx.lineWidth = 2.1;
+          bCtx.beginPath();
+          for (let k = 0; k < entry.prism.length; k += 4) {
+            bCtx.moveTo(entry.prism[k], entry.prism[k + 1]);
+            bCtx.lineTo(entry.prism[k + 2], entry.prism[k + 3]);
+          }
+          bCtx.stroke();
+        }
+      }
+      bCtx.restore();
+
+      const ctx = pg.drawingContext;
+      ctx.save();
+      // Composite dissolving back buffer (fading cleanly to true 0) underneath active front trails
+      ctx.globalCompositeOperation = "source-over";
+      const curBackAlpha = Math.pow(Math.max(0, 1 - flowTick / FLOW_GC_FRAMES), 1.35);
+      if (flowBack && curBackAlpha > 0.01) {
+        ctx.globalAlpha = 0.96 * curBackAlpha;
+        ctx.drawImage(flowBack.elt, 0, 0, w, h);
+      }
+      ctx.globalAlpha = 0.96;
+      ctx.drawImage(flowFront.elt, 0, 0, w, h);
+      ctx.restore();
+    }
 
     return {
-      layers,
-      resetAll() {
-        Object.values(layers).forEach((l) => l.reset());
-      },
-      resetLayer(id) {
-        if (layers[id]) layers[id].reset();
-      },
-      renderComposite(pg, globalState, isExport = false) {
-        drawBaseBackdrop(pg, globalState.palette);
+      clearFlowTrails,
+      renderComposite(pg, comp, state, isExport = false) {
+        const hasFlow = comp.flowCurrents.length > 0 || !!comp.liveFlowStroke;
+        const hasVoronoi = comp.crystalNuclei.length > 0;
+        const hasWaves = comp.waveEmitters.length > 0 || !!comp.liveWavePreview;
+        const activeCount = (hasFlow ? 1 : 0) + (hasVoronoi ? 1 : 0) + (hasWaves ? 1 : 0);
 
-        const enabledIds = drawOrder.filter((id) => globalState.layers[id].enabled);
-        const mixCount = enabledIds.length;
+        // Derive subtle backdrop tint from already-placed elements so changing P never shifts old art!
+        const placedPalettes = [];
+        for (let i = 0; i < comp.crystalNuclei.length; i++) {
+          if (comp.crystalNuclei[i].palette) placedPalettes.push(comp.crystalNuclei[i].palette);
+        }
+        for (let i = 0; i < comp.waveEmitters.length; i++) {
+          if (comp.waveEmitters[i].palette) placedPalettes.push(comp.waveEmitters[i].palette);
+        }
+        for (let i = 0; i < comp.flowCurrents.length; i++) {
+          if (comp.flowCurrents[i].palette) placedPalettes.push(comp.flowCurrents[i].palette);
+        }
+        if (placedPalettes.length === 0) placedPalettes.push(state.palette);
 
-        for (const id of enabledIds) {
-          layers[id].render(pg, globalState.layers[id], globalState, isExport, mixCount);
+        drawBaseBackdrop(pg, placedPalettes, activeCount > 0);
+
+        // Precompute dynamic Voronoi sites before drawing so Flow refraction works in ANY layer order
+        activeCrystalSites = hasVoronoi
+          ? buildCrystalSites(comp, pg.width, pg.height, state.time)
+          : [];
+
+        // Respect user's chronological layer order (most recently sculpted layer sits on top!)
+        const order =
+          comp.layerOrder && comp.layerOrder.length > 0
+            ? comp.layerOrder
+            : ["voronoi", "waves", "flow"];
+
+        let drawnIdx = 0;
+        for (let i = 0; i < order.length; i++) {
+          const layerId = order[i];
+          const isOverlay = drawnIdx > 0;
+          if (layerId === "voronoi" && hasVoronoi) {
+            renderVoronoiLayer(pg, comp, state, isExport, activeCount, isOverlay);
+            drawnIdx++;
+          } else if (layerId === "waves" && hasWaves) {
+            renderWavesLayer(pg, comp, state, isExport, activeCount, isOverlay);
+            drawnIdx++;
+          } else if (layerId === "flow" && (hasFlow || flowFront)) {
+            renderFlowLayer(pg, comp, state, isExport, activeCount, isOverlay);
+            if (hasFlow) drawnIdx++;
+          }
         }
 
         applySubtleVignette(pg, 0.28);
-        applyFilmGrain(pg, isExport ? 17 : 11);
+        // On 4K export: sharpen upscaled Flow trails & edges first, then apply fine editorial film grain
+        if (isExport) {
+          applyUnsharpMask(pg, 0.42);
+          applyFilmGrain(pg, 14);
+        }
       },
     };
   };
