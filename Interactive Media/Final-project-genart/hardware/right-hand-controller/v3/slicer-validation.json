@@ -1,0 +1,107 @@
+{
+  "slicer": "PrusaSlicer 2.9.6",
+  "final_3mf_reopened_and_sliced": true,
+  "settings": {
+    "printer_model": "MK4S",
+    "nozzle_diameter": "0.4",
+    "nozzle_high_flow": "1",
+    "filament_type": "PETG",
+    "perimeters": "4",
+    "fill_density": "15%",
+    "support_material": "1",
+    "support_material_auto": "1",
+    "support_material_style": "snug",
+    "support_material_buildplate_only": "1",
+    "support_material_threshold": "30",
+    "dont_support_bridges": "1",
+    "brim_width": "3",
+    "temperature": "250",
+    "first_layer_temperature": "250",
+    "bed_temperature": "90",
+    "first_layer_bed_temperature": "85"
+  },
+  "normal_estimate": "4h 6m 4s",
+  "filament_g": 88.9,
+  "both_shells_flat_split_face_down": true,
+  "shell_print_height_mm": 22,
+  "support_toolpaths_present": true,
+  "support_comparison_petg": {
+    "v2_upright_g": 9.3053,
+    "v3_split_g": 4.0054,
+    "reduction_percent": 56.96,
+    "method": "Relative-E toolpath totals for Support material and Support material interface, minus retraction restoration; 1.75mm filament, 1.27g/cm3 PETG. Includes geometry, support style and support-setting changes."
+  },
+  "objects": [
+    {
+      "object_id": "1",
+      "min_mm": [
+        20.10217,
+        20.0,
+        0.0
+      ],
+      "max_mm": [
+        63.6,
+        150.0,
+        22.0
+      ]
+    },
+    {
+      "object_id": "2",
+      "min_mm": [
+        95.0,
+        20.0,
+        0.0
+      ],
+      "max_mm": [
+        138.49693,
+        150.0,
+        22.0
+      ]
+    },
+    {
+      "object_id": "3",
+      "min_mm": [
+        168.0,
+        20.0,
+        0.0
+      ],
+      "max_mm": [
+        212.0,
+        150.0,
+        4.5
+      ]
+    },
+    {
+      "object_id": "4",
+      "min_mm": [
+        128.5,
+        178.5,
+        0.0
+      ],
+      "max_mm": [
+        131.5,
+        181.5,
+        5.6
+      ]
+    },
+    {
+      "object_id": "5",
+      "min_mm": [
+        138.5,
+        178.5,
+        0.0
+      ],
+      "max_mm": [
+        141.5,
+        181.5,
+        5.6
+      ]
+    }
+  ],
+  "slice_warnings": [],
+  "physically_printed": false,
+  "exact_switch_model_confirmed": false,
+  "all_five_objects_on_bed_with_3mm_brim_margin": true,
+  "button_faceplate_count": 1,
+  "optional_coupon_in_main_layout": false
+}

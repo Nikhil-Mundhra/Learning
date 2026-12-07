@@ -1,0 +1,94 @@
+{
+  "body": {
+    "dimensions_mm": [
+      44.0,
+      130.0,
+      37.5
+    ],
+    "bounds_mm": [
+      [
+        -22.0,
+        0.0,
+        0.0
+      ],
+      [
+        22.0,
+        130.0,
+        37.5
+      ]
+    ],
+    "volume_cm3": 55.261,
+    "triangles": 3170,
+    "watertight": true,
+    "consistent_winding": true,
+    "connected_components": 1
+  },
+  "faceplate": {
+    "dimensions_mm": [
+      44.0,
+      130.0,
+      4.5
+    ],
+    "bounds_mm": [
+      [
+        -22.0,
+        0.0,
+        0.0
+      ],
+      [
+        22.0,
+        130.0,
+        4.5
+      ]
+    ],
+    "volume_cm3": 12.993,
+    "triangles": 4672,
+    "watertight": true,
+    "consistent_winding": true,
+    "connected_components": 1
+  },
+  "hole-fit-coupon": {
+    "dimensions_mm": [
+      78.0,
+      30.0,
+      2.5
+    ],
+    "bounds_mm": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        78.0,
+        30.0,
+        2.5
+      ]
+    ],
+    "volume_cm3": 4.282,
+    "triangles": 3864,
+    "watertight": true,
+    "consistent_winding": true,
+    "connected_components": 1
+  },
+  "assembly": {
+    "dimensions_mm": [
+      44.0,
+      130.0,
+      40.0
+    ],
+    "button_hole_mm": 16.2,
+    "button_pitch_mm": 26,
+    "body_face_collision_mm3": 0.0,
+    "switch_envelope_mm": {
+      "diameter": 22,
+      "under_panel_depth": 26
+    },
+    "switch_envelope_collision_mm3": 0,
+    "cable_port_round_diameter_mm": 6.4,
+    "bed_layout_mm": [
+      196,
+      130
+    ]
+  }
+}

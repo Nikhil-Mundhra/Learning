@@ -1,0 +1,169 @@
+{
+  "grip-left": {
+    "dimensions_mm": [
+      43.498,
+      130.0,
+      22.0
+    ],
+    "bounds_mm": [
+      [
+        0.102,
+        0.0,
+        0.0
+      ],
+      [
+        43.6,
+        130.0,
+        22.0
+      ]
+    ],
+    "volume_cm3": 33.265,
+    "triangles": 21760,
+    "watertight": true,
+    "consistent_winding": true,
+    "connected_components": 1,
+    "stl_reload_watertight": true,
+    "bed_contact_area_mm2": 1577.212
+  },
+  "grip-right": {
+    "dimensions_mm": [
+      43.497,
+      130.0,
+      22.0
+    ],
+    "bounds_mm": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        43.497,
+        130.0,
+        22.0
+      ]
+    ],
+    "volume_cm3": 33.26,
+    "triangles": 19800,
+    "watertight": true,
+    "consistent_winding": true,
+    "connected_components": 1,
+    "stl_reload_watertight": true,
+    "bed_contact_area_mm2": 1577.248
+  },
+  "faceplate": {
+    "dimensions_mm": [
+      44.0,
+      130.0,
+      4.5
+    ],
+    "bounds_mm": [
+      [
+        -22.0,
+        0.0,
+        0.0
+      ],
+      [
+        22.0,
+        130.0,
+        4.5
+      ]
+    ],
+    "volume_cm3": 12.993,
+    "triangles": 4672,
+    "watertight": true,
+    "consistent_winding": true,
+    "connected_components": 1,
+    "stl_reload_watertight": true,
+    "bed_contact_area_mm2": 4971.839
+  },
+  "hole-fit-coupon": {
+    "dimensions_mm": [
+      78.0,
+      30.0,
+      2.5
+    ],
+    "bounds_mm": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        78.0,
+        30.0,
+        2.5
+      ]
+    ],
+    "volume_cm3": 4.282,
+    "triangles": 3864,
+    "watertight": true,
+    "consistent_winding": true,
+    "connected_components": 1,
+    "stl_reload_watertight": true,
+    "bed_contact_area_mm2": 1706.315
+  },
+  "alignment-pin": {
+    "dimensions_mm": [
+      3.0,
+      3.0,
+      5.6
+    ],
+    "bounds_mm": [
+      [
+        -1.5,
+        -1.5,
+        0.0
+      ],
+      [
+        1.5,
+        1.5,
+        5.6
+      ]
+    ],
+    "volume_cm3": 0.039,
+    "triangles": 1020,
+    "watertight": true,
+    "consistent_winding": true,
+    "connected_components": 1,
+    "stl_reload_watertight": true,
+    "bed_contact_area_mm2": 5.301
+  },
+  "assembly": {
+    "dimensions_mm": [
+      44.0,
+      130.0,
+      45.998
+    ],
+    "button_hole_mm": 16.2,
+    "button_pitch_mm": 26,
+    "body_face_collision_mm3": 0.0,
+    "switch_envelope_mm": {
+      "diameter": 22,
+      "under_panel_depth": 26
+    },
+    "switch_envelope_collision_mm3": 0,
+    "cable_port_nominal_width_mm": 6.4,
+    "back_grip": {
+      "palm_swell_mm": 3.5,
+      "heel_swell_mm": 1.2,
+      "thumb_relief_mm": 1.2,
+      "groove_pitch_mm": 6,
+      "groove_max_z_relief_mm": 0.45
+    },
+    "body_print_orientation": "two longitudinal halves, X=0 mating faces flat on bed",
+    "split_plane": "assembly X=0",
+    "body_half_contact_collision_mm3": 0.0,
+    "joint_hardware": "2 x M3x10 socket-head cross-bolts, 2 x M3 hex nuts, 2 x printed alignment dowels",
+    "dowel_diameter_mm": 3.0,
+    "dowel_length_mm": 5.6,
+    "dowel_bore_diameter_mm": 3.2,
+    "dowel_total_bore_depth_mm": 6.0,
+    "faceplate_compatible_with": "v1",
+    "bed_layout_mm": [
+      192,
+      162
+    ],
+    "optional_coupon_in_main_layout": false
+  }
+}

@@ -308,6 +308,7 @@
     let flowDims = "";
     let flowTick = 0;
     let particles = [];
+    let pausedFlowIds = new Set();
 
     let waveFieldG = null;
     let waveKey = "";
@@ -512,7 +513,7 @@
         targetG = waveFieldG;
         waveFrameTick++;
         // Update wave pixels every other frame when idle, always immediately while placing or changing state
-        if (!comp.liveWavePreview && lastWaveSignature === sig && waveFrameTick % 2 === 1) {
+        if (!state.isPaused && !comp.liveWavePreview && lastWaveSignature === sig && waveFrameTick % 2 === 1) {
           needsRecompute = false;
         }
         lastWaveSignature = sig;
@@ -687,6 +688,46 @@
       }
 
       const backAlpha = Math.pow(Math.max(0, 1 - flowTick / FLOW_GC_FRAMES), 1.35);
+
+      if (state.isPaused) {
+        // Composite frozen trails without advancing/fading/reseeding particles.
+        const ctx = pg.drawingContext;
+        ctx.save();
+        if (flowBack && backAlpha > 0.01) {
+          ctx.globalAlpha = 0.96 * backAlpha;
+          ctx.drawImage(flowBack.elt, 0, 0, pg.width, pg.height);
+        }
+        if (flowFront) {
+          ctx.globalAlpha = 0.96;
+          ctx.drawImage(flowFront.elt, 0, 0, pg.width, pg.height);
+        }
+        // Newly painted fields get a static, glowing path so pause remains an
+        // editable composition mode, including when there were no trails yet.
+        ctx.globalAlpha = 0.8;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        for (const current of currents) {
+          if (pausedFlowIds.has(current) && current !== comp.liveFlowStroke) continue;
+          const pts = current.points;
+          if (!pts.length) continue;
+          const pal = current.palette || state.palette;
+          const [r, g, b] = samplePaletteRGB(pal, 0.75);
+          ctx.strokeStyle = `rgb(${r},${g},${b})`;
+          ctx.shadowColor = `rgba(${r},${g},${b},0.55)`;
+          ctx.shadowBlur = 5;
+          ctx.lineWidth = 0.8 + pts[0].depth * 2.2;
+          ctx.beginPath();
+          if (pts.length === 1) {
+            ctx.arc(pts[0].x * pg.width, pts[0].y * pg.height, 2 + pts[0].depth * 4, 0, Math.PI * 2);
+          } else {
+            ctx.moveTo(pts[0].x * pg.width, pts[0].y * pg.height);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x * pg.width, pts[i].y * pg.height);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+        return;
+      }
 
       if (isExport && flowFront) {
         const ctx = pg.drawingContext;
@@ -953,6 +994,13 @@
 
     return {
       clearFlowTrails,
+      setPaused(paused, comp) {
+        pausedFlowIds = paused ? new Set(comp.flowCurrents) : new Set();
+      },
+      getSimulationSnapshot() {
+        return { flowTick, particleCount: particles.length,
+          positions: particles.map((p) => [p.x, p.y, p.life]) };
+      },
       renderComposite(pg, comp, state, isExport = false) {
         const hasFlow = comp.flowCurrents.length > 0 || !!comp.liveFlowStroke;
         const hasVoronoi = comp.crystalNuclei.length > 0;

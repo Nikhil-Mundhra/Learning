@@ -1,0 +1,62 @@
+{
+  "slicer": "PrusaSlicer 2.9.6",
+  "final_3mf_reopened_and_sliced": true,
+  "settings": {
+    "printer_model": "MK4S",
+    "nozzle_diameter": "0.4",
+    "nozzle_high_flow": "1",
+    "filament_type": "PLA",
+    "perimeters": "4",
+    "fill_density": "15%",
+    "support_material": "0"
+  },
+  "settings_source": "Embedded 3MF print configuration; no external load for final slice",
+  "layer_height_mm": 0.2,
+  "normal_estimate": "3h 31m 42s",
+  "filament_g": 79.78,
+  "all_objects_on_bed": true,
+  "objects": [
+    {
+      "object_id": "1",
+      "min_mm": [
+        31.0,
+        30.0,
+        0.0
+      ],
+      "max_mm": [
+        75.0,
+        160.0,
+        37.5
+      ]
+    },
+    {
+      "object_id": "2",
+      "min_mm": [
+        85.0,
+        30.0,
+        0.0
+      ],
+      "max_mm": [
+        129.0,
+        160.0,
+        4.5
+      ]
+    },
+    {
+      "object_id": "3",
+      "min_mm": [
+        149.0,
+        30.0,
+        0.0
+      ],
+      "max_mm": [
+        227.0,
+        60.0,
+        2.5
+      ]
+    }
+  ],
+  "slice_warnings": [],
+  "physically_printed": false,
+  "exact_switch_model_confirmed": false
+}

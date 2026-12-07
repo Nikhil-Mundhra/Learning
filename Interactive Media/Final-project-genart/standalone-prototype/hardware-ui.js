@@ -1,15 +1,13 @@
 /**
- * Hardware Bridge, DOM HUD Controller & Optional p5.sound Ambient Synth
+ * Hardware Bridge, DOM HUD Controller & Gesture Instrument
  *
  * Isolates:
- *   - 3-button Tap vs. Hold (480ms) HardwareBridge (plug p5.webserial here in Phase 2)
+ *   - 3-button mode cycle / palette switch / hold-to-pause HardwareBridge
  *   - User Mode / Dev Mode HUD synchronization & accessible Popover toast notifications
- *   - Optional p5.sound low-pass ambient synth
+ *   - Optional three-voice-family gesture sound engine
  */
 
 (function () {
-  const HOLD_MS = 480;
-  const BUTTON_TO_TOOL = { 1: "flow", 2: "voronoi", 3: "waves" };
   const TOOL_LABELS = { flow: "FLOW", voronoi: "VORONOI", waves: "WAVES" };
 
   window.createHardwareUI = function createHardwareUI(actions) {
@@ -18,132 +16,71 @@
     let toastTimer = null;
 
     // -------------------------------------------------------------------------
-    // 1. Optional p5.sound Ambient Synth (unlocked only on user gesture)
+    // 1. Gesture instrument (audio is unlocked only by clicking Sound / M)
     // -------------------------------------------------------------------------
-    const sound = {
-      enabled: false,
-      initialized: false,
-      oscs: [],
-      filter: null,
-      masterGain: null,
-      clickOsc: null,
-      clickEnv: null,
+    const sound = window.createGestureSound({ onError: showToast, onChange: syncAudioControls });
 
-      toggle(palette) {
-        if (typeof p5 === "undefined" || typeof p5.Oscillator === "undefined") {
-          showToast("p5.sound library not loaded.");
-          return;
-        }
-        if (!this.initialized) {
-          userStartAudio();
-          this.filter = new p5.LowPass();
-          this.filter.freq(420);
-          this.filter.res(2.2);
-
-          this.masterGain = new p5.Gain();
-          this.masterGain.amp(0);
-          this.filter.disconnect();
-          this.filter.connect(this.masterGain);
-          this.masterGain.connect();
-
-          const chord = palette.chordHz;
-          for (let i = 0; i < 3; i++) {
-            const osc = new p5.Oscillator(i === 0 ? "sine" : "triangle");
-            osc.freq(chord[i]);
-            osc.amp(i === 0 ? 0.16 : 0.08);
-            osc.disconnect();
-            osc.connect(this.filter);
-            osc.start();
-            this.oscs.push(osc);
-          }
-
-          this.clickOsc = new p5.Oscillator("sine");
-          this.clickEnv = new p5.Envelope();
-          this.clickEnv.setADSR(0.004, 0.06, 0.0, 0.05);
-          this.clickEnv.setRange(0.14, 0);
-          this.clickOsc.amp(this.clickEnv);
-          this.clickOsc.start();
-          this.initialized = true;
-        }
-
-        this.enabled = !this.enabled;
-        if (this.enabled) {
-          userStartAudio();
-          this.masterGain.amp(0.3, 0.45);
-          this.updateChord(palette);
-        } else {
-          this.masterGain.amp(0, 0.25);
-        }
-      },
-
-      updateChord(palette) {
-        if (!this.initialized) return;
-        const chord = palette.chordHz;
-        this.oscs.forEach((osc, i) => osc.freq(chord[i % chord.length], 0.35));
-      },
-
-      modulate(depth, speed) {
-        if (!this.initialized || !this.enabled) return;
-        const cutoff = map(depth, 0, 1, 220, 1650);
-        this.filter.freq(cutoff + speed * 650, 0.08);
-      },
-
-      tick(freqHz, duration = 0.04) {
-        if (!this.initialized || !this.enabled) return;
-        this.clickOsc.freq(freqHz);
-        this.clickEnv.setADSR(0.003, duration, 0, 0.04);
-        this.clickEnv.play(this.clickOsc);
-      },
-
-      exportChime(palette) {
-        this.tick(palette.chordHz[3] * 2, 0.12);
-      },
-    };
+    function syncAudioControls() {
+      const button = document.getElementById("btn-audio");
+      const label = document.getElementById("audio-label");
+      if (button) button.setAttribute("aria-pressed", String(sound.enabled));
+      if (label) label.textContent = !sound.enabled ? "Sound Off"
+        : sound.paused || sound.hidden ? "Sound Paused" : "Sound On";
+    }
 
     // -------------------------------------------------------------------------
-    // 2. 3-Button Hardware Bridge (Keyboard / DOM / Future Arduino WebSerial)
+    // 2. 3-Button Hardware Bridge (Keyboard / DOM / Arduino Web Serial)
     // -------------------------------------------------------------------------
     const hardware = {
       _downAt: {},
-      _holdTimers: {},
-      _holdFired: {},
-      _lastTapMs: {},
+      _sources: { 1: new Set(), 2: new Set(), 3: new Set() },
 
-      pressDown(btnNum) {
-        if (this._downAt[btnNum]) return;
+      pressDown(btnNum, source = "manual") {
+        const sources = this._sources[btnNum];
+        if (!sources || sources.has(source)) return;
+        const wasDown = sources.size > 0;
+        sources.add(source);
+        if (wasDown) return;
         this._downAt[btnNum] = performance.now();
-        this._holdFired[btnNum] = false;
         setButtonPressed(btnNum, true);
-
-        this._holdTimers[btnNum] = setTimeout(() => {
-          this._holdFired[btnNum] = true;
-          this.onHold(btnNum);
-        }, HOLD_MS);
-      },
-
-      pressUp(btnNum) {
-        if (!this._downAt[btnNum]) return;
-        clearTimeout(this._holdTimers[btnNum]);
-        const wasHold = this._holdFired[btnNum];
-        delete this._downAt[btnNum];
-        delete this._holdTimers[btnNum];
-        delete this._holdFired[btnNum];
-        setButtonPressed(btnNum, false);
-
-        if (!wasHold) {
-          const now = performance.now();
-          if (now - (this._lastTapMs[btnNum] || 0) < 120) return;
-          this._lastTapMs[btnNum] = now;
-          const toolId = BUTTON_TO_TOOL[btnNum];
-          if (toolId) actions.onSelectTool(toolId);
-        }
-      },
-
-      onHold(btnNum) {
-        pulseNeoPixel();
-        if (btnNum === 1) actions.onUndo();
+        if (btnNum === 1) actions.onCycleTool();
         else if (btnNum === 2) actions.onCyclePalette();
-        else if (btnNum === 3) actions.onExport();
+        else actions.onSetPaused(true);
+      },
+
+      pressUp(btnNum, source = "manual") {
+        const sources = this._sources[btnNum];
+        if (!sources || !sources.delete(source) || sources.size > 0) return;
+        delete this._downAt[btnNum];
+        setButtonPressed(btnNum, false);
+        if (btnNum === 3) actions.onSetPaused(false);
+      },
+
+      releaseAll(source) {
+        [1, 2, 3].forEach((n) => {
+          const sources = source ? [source] : [...this._sources[n]];
+          sources.forEach((s) => this.pressUp(n, s));
+        });
+      },
+
+      receiveSerialLine(line) {
+        const text = line.trim();
+        const event = /^B:([123]):(DOWN|UP)$/.exec(text);
+        if (event) {
+          const n = Number(event[1]);
+          if (event[2] === "DOWN") this.pressDown(n, "serial");
+          else this.pressUp(n, "serial");
+          return true;
+        }
+        const status = /^STATUS D2=([01]) D3=([01]) D4=([01])$/.exec(text);
+        if (!status) return false; // Ignore firmware banners and malformed lines.
+        // Reconcile all three inputs if an edge packet was missed. Source
+        // tracking prevents repeated status lines from repeating an action.
+        [1, 2, 3].forEach((n) => {
+          if (status[n] === "0") this.pressDown(n, "serial");
+          else this.pressUp(n, "serial");
+        });
+        return true;
       },
 
       logFeedbackPacket(comp, state, hapticCode = "NONE") {
@@ -213,16 +150,20 @@
 
       const oled1 = document.getElementById("oled-line-1");
       const oled2 = document.getElementById("oled-line-2");
-      if (oled1) oled1.textContent = `TOOL: ${toolLabel} · ${f}F ${v}V ${w}W`;
+      if (oled1) oled1.textContent = `${state.isPaused ? "PAUSED" : "TOOL: " + toolLabel} · ${f}F ${v}V ${w}W`;
       if (oled2) oled2.textContent = `${pal.shortName} · D${depthPct}% · SPD ${spdPct}%`;
 
-      if (state.isSculpting) {
+      if (state.isPaused) {
+        setTrackingStatus("paused", "Motion paused · gestures edit · release 3 to animate");
+      } else if (state.isSculpting) {
         setTrackingStatus(
           "sculpting",
           `${tracker.hand.isPinched ? "Pinched" : "Mouse"} · ${toolLabel} (D${depthPct}% · S${spdPct}%)`
         );
       } else if (tracker.isReady()) {
         setTrackingStatus("ready", `Ready · Pinch left hand (${toolLabel})`);
+      } else if (document.getElementById("tracking-status")?.dataset.state === "paused") {
+        setTrackingStatus("fallback", `Ready · Drag + scroll (${toolLabel})`);
       }
     }
 
@@ -235,16 +176,13 @@
 
       const palPill = document.getElementById("palette-pill-label");
       const aspectLbl = document.getElementById("aspect-label");
-      const audioBtn = document.getElementById("btn-audio");
-      const audioLbl = document.getElementById("audio-label");
       const camBtn = document.getElementById("btn-cam");
       const modeBtn = document.getElementById("btn-mode");
       const modeLbl = document.getElementById("mode-label");
 
       if (palPill) palPill.textContent = `${TOOL_LABELS[state.activeTool]}: ${pal.name}`;
       if (aspectLbl) aspectLbl.textContent = aspectLabel;
-      if (audioBtn) audioBtn.setAttribute("aria-pressed", String(sound.enabled));
-      if (audioLbl) audioLbl.textContent = sound.enabled ? "Sound On" : "Sound Off";
+      syncAudioControls();
       if (camBtn) camBtn.setAttribute("aria-pressed", String(tracker.isCamPipShown()));
       if (modeBtn) modeBtn.setAttribute("aria-pressed", String(devMode));
       if (modeLbl) modeLbl.textContent = devMode ? "Dev Mode" : "User Mode";
@@ -255,16 +193,19 @@
         waves: comp.waveEmitters.length,
       };
 
-      [1, 2, 3].forEach((n) => {
-        const toolId = BUTTON_TO_TOOL[n];
-        const btn = document.getElementById(`hw-btn-${n}`);
-        const badge = document.getElementById(`badge-${toolId}`);
-        if (btn) {
-          btn.dataset.enabled = String(counts[toolId] > 0);
-          btn.dataset.focused = String(state.activeTool === toolId);
-        }
-        if (badge) badge.textContent = String(counts[toolId]);
-      });
+      const modeName = document.getElementById("hw-mode-label");
+      const modeBadge = document.getElementById("badge-mode");
+      const paletteBadge = document.getElementById("badge-palette");
+      const pauseBadge = document.getElementById("badge-pause");
+      if (modeName) modeName.textContent = `Mode: ${TOOL_LABELS[state.activeTool]}`;
+      if (modeBadge) modeBadge.textContent = String(counts[state.activeTool]);
+      if (paletteBadge) paletteBadge.textContent = pal.shortName;
+      if (pauseBadge) pauseBadge.textContent = state.isPaused ? "PAUSED" : "LIVE";
+      const pauseBtn = document.getElementById("hw-btn-3");
+      if (pauseBtn) {
+        pauseBtn.dataset.focused = String(state.isPaused);
+        pauseBtn.setAttribute("aria-pressed", String(state.isPaused));
+      }
 
       syncDepthMeter(state.currentDepth);
       syncStatusText(comp, state, tracker);
@@ -319,19 +260,25 @@
       [1, 2, 3].forEach((n) => {
         const btn = document.getElementById(`hw-btn-${n}`);
         if (!btn) return;
-        btn.addEventListener("pointerdown", (e) => { e.preventDefault(); hardware.pressDown(n); });
-        btn.addEventListener("pointerup", () => hardware.pressUp(n));
-        btn.addEventListener("pointerleave", () => { if (hardware._downAt[n]) hardware.pressUp(n); });
+        btn.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          btn.setPointerCapture(e.pointerId);
+          hardware.pressDown(n, "pointer");
+        });
+        ["pointerup", "pointercancel", "lostpointercapture"].forEach((eventName) => {
+          btn.addEventListener(eventName, () => hardware.pressUp(n, "pointer"));
+        });
         btn.addEventListener("keydown", (e) => {
           if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
             e.preventDefault();
-            hardware.pressDown(n);
+            hardware.pressDown(n, "dom-keyboard");
           }
         });
         btn.addEventListener("keyup", (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            hardware.pressUp(n);
+            hardware.pressUp(n, "dom-keyboard");
           }
         });
       });
@@ -341,11 +288,20 @@
       document.getElementById("btn-palette")?.addEventListener("click", actions.onCyclePalette);
       document.getElementById("btn-export")?.addEventListener("click", actions.onExport);
       document.getElementById("btn-aspect")?.addEventListener("click", actions.onToggleAspect);
+      document.getElementById("btn-controller")?.addEventListener("click", actions.onToggleController);
       document.getElementById("btn-audio")?.addEventListener("click", actions.onToggleSound);
       document.getElementById("btn-cam")?.addEventListener("click", actions.onToggleCam);
       document.getElementById("btn-mode")?.addEventListener("click", actions.onToggleDevMode);
       document.getElementById("btn-hud")?.addEventListener("click", toggleHud);
       document.getElementById("hud-restore")?.addEventListener("click", toggleHud);
+      const releaseLocalInputs = () => {
+        ["keyboard", "dom-keyboard", "pointer"].forEach((source) => hardware.releaseAll(source));
+      };
+      window.addEventListener("blur", releaseLocalInputs);
+      document.addEventListener("visibilitychange", () => {
+        sound.setHidden(document.hidden);
+        if (document.hidden) releaseLocalInputs();
+      });
     }
 
     return {
@@ -358,6 +314,29 @@
       syncStatusText,
       setRecordingState,
       setTrackingStatus,
+      setSerialState(state) {
+        const button = document.getElementById("btn-controller");
+        const label = document.getElementById("controller-label");
+        const status = document.getElementById("controller-status");
+        const statusLabel = document.getElementById("controller-status-label");
+        const connected = ["connected", "receiving", "silent"].includes(state);
+        if (button) {
+          button.disabled = state === "connecting";
+          button.setAttribute("aria-pressed", String(connected));
+        }
+        if (label) label.textContent = state === "connecting" ? "Connecting…"
+          : connected ? "Disconnect controller" : "Connect controller";
+        if (status) status.dataset.state = state;
+        if (statusLabel) statusLabel.textContent = {
+          disconnected: "USB: disconnected", connecting: "USB: connecting…",
+          connected: "USB: waiting for Uno…", receiving: "USB: receiving",
+          silent: "USB: no button data — check sketch / 9600 baud",
+        }[state];
+      },
+      setControllerData(line) {
+        const lastLine = document.getElementById("controller-last-line");
+        if (lastLine) lastLine.textContent = `Last USB message: ${line.slice(0, 100)}`;
+      },
       pulseNeoPixel,
       toggleDevMode,
       toggleHud,

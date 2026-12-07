@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tactile Wallpaper Synth — Generative Composition Prototype</title>
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=18">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/addons/p5.sound.min.js"></script>
   <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
@@ -24,9 +24,16 @@
         <span class="status-dot" aria-hidden="true"></span>
         <span id="tracking-label">Initializing HandPose…</span>
       </span>
+      <span class="status-pill" id="controller-status" data-state="disconnected" role="status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="controller-status-label">USB: disconnected</span>
+      </span>
     </div>
 
     <div class="utility-cluster">
+      <button type="button" class="util-btn" id="btn-controller" aria-pressed="false" aria-label="Connect or disconnect the Arduino USB controller">
+        <span id="controller-label">Connect controller</span>
+      </button>
       <button type="button" class="util-btn" id="btn-undo" aria-label="Undo last gesture">
         <span class="kbd">Z</span>
         <span>Undo</span>
@@ -47,7 +54,7 @@
         <span class="kbd">A</span>
         <span id="aspect-label">16:9 Desktop</span>
       </button>
-      <button type="button" class="util-btn" id="btn-audio" aria-pressed="false" aria-label="Toggle ambient synth audio">
+      <button type="button" class="util-btn" id="btn-audio" aria-pressed="false" aria-label="Toggle gesture-responsive synthesized audio">
         <span class="kbd">M</span>
         <span id="audio-label">Sound Off</span>
       </button>
@@ -85,37 +92,37 @@
       </div>
     </div>
 
-    <div class="tactile-buttons" role="group" aria-label="Three tactile tool buttons">
-      <button type="button" class="hw-btn" id="hw-btn-1" data-btn="1" data-tool="flow" data-enabled="false" data-focused="true">
+    <div class="tactile-buttons" role="group" aria-label="Controller: cycle mode, switch colors, hold to pause audio and scene">
+      <button type="button" class="hw-btn" id="hw-btn-1" data-btn="1" data-enabled="true" data-focused="true">
         <span class="hw-key">1</span>
         <span class="hw-meta">
           <span class="hw-header">
-            <span class="hw-name">Flow Currents</span>
-            <span class="layer-badge" id="badge-flow">0</span>
+            <span class="hw-name" id="hw-mode-label">Mode: FLOW</span>
+            <span class="layer-badge" id="badge-mode">0</span>
           </span>
-          <span class="hw-sub">Tap: Paint Flow · Hold: Undo</span>
+          <span class="hw-sub">Press: Flow → Voronoi → Waves</span>
         </span>
       </button>
 
-      <button type="button" class="hw-btn" id="hw-btn-2" data-btn="2" data-tool="voronoi" data-enabled="false" data-focused="false">
+      <button type="button" class="hw-btn" id="hw-btn-2" data-btn="2" data-enabled="true" data-focused="false">
         <span class="hw-key">2</span>
         <span class="hw-meta">
           <span class="hw-header">
-            <span class="hw-name">Voronoi Shards</span>
-            <span class="layer-badge" id="badge-voronoi">0</span>
+            <span class="hw-name">Color Palette</span>
+            <span class="layer-badge" id="badge-palette">OBSIDIAN EMBER</span>
           </span>
-          <span class="hw-sub">Tap: Plant Glass · Hold: Palette</span>
+          <span class="hw-sub">Press: Next colors + harmony (P)</span>
         </span>
       </button>
 
-      <button type="button" class="hw-btn" id="hw-btn-3" data-btn="3" data-tool="waves" data-enabled="false" data-focused="false">
+      <button type="button" class="hw-btn" id="hw-btn-3" data-btn="3" data-enabled="true" data-focused="false" aria-pressed="false">
         <span class="hw-key">3</span>
         <span class="hw-meta">
           <span class="hw-header">
-            <span class="hw-name">Wave Emitters</span>
-            <span class="layer-badge" id="badge-waves">0</span>
+            <span class="hw-name">Hold to Pause</span>
+            <span class="layer-badge" id="badge-pause">LIVE</span>
           </span>
-          <span class="hw-sub">Tap: Drop Waves · Hold: Export</span>
+          <span class="hw-sub">Hold: Freeze motion + sound, keep editing</span>
         </span>
       </button>
     </div>
@@ -123,6 +130,7 @@
     <p class="gesture-hint" id="gesture-hint">
       <strong>Left hand:</strong> Pinch &amp; move to build · Depth = concentration · Speed = energy/shatter · Release to stamp (Mouse: drag + scroll)
     </p>
+    <p class="gesture-hint" id="controller-last-line">Last USB message: none</p>
   </aside>
 
   <!-- Floating HUD restore button shown only when HUD is hidden -->
@@ -146,9 +154,11 @@
     }
   </script>
   <script src="palettes.js?v=16"></script>
-  <script src="engines.js?v=16"></script>
+  <script src="engines.js?v=20"></script>
   <script src="hand-tracker.js?v=16"></script>
-  <script src="hardware-ui.js?v=16"></script>
-  <script src="sketch.js?v=16"></script>
+  <script src="serial-controller.js?v=19"></script>
+  <script src="gesture-sound.js?v=20"></script>
+  <script src="hardware-ui.js?v=20"></script>
+  <script src="sketch.js?v=20"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 # Tactile Generative Wallpaper Synth
 
-A handheld, tactile generative art wallpaper synthesizer built with **p5.js**, **ml5.js HandPose**, **p5.sound**, and an upcoming **3-button Arduino Uno (`p5.webserial`)** physical controller.
+A handheld, tactile generative art wallpaper synthesizer built with **p5.js**, **ml5.js HandPose**, **p5.sound**, and a **3-button Arduino Uno controller over native Web Serial at 9600 baud**.
 
 Instead of typing prompts or fiddling with complex sliders, visual art is played like a physical musical synthesizer:
 - **Left hand (`ml5.js` HandPose):** Pinch **thumb + index** to turn your hand pointer into the **live source** of the artwork, and move your hand **closer to or farther from the screen** to control how **concentrated** the art forms. Release the pinch to **lock** the layer right where you sculpted it.
-- **Right hand (3 tactile buttons — emulated via keys `1`, `2`, `3` in the standalone prototype):** Mix and match three distinct generative art layers simultaneously—**Flow Field**, **Voronoi Crystals**, and **Wave Ripples**—harmonized under curated palettes, then export a clean high-resolution wallpaper PNG (`1920×1080` Desktop or `1080×1920` Phone).
+- **Right hand (3 tactile buttons — emulated via keys `1`, `2`, `3`):** Button 1 cycles the active Flow / Voronoi / Waves brush, button 2 cycles colors, and holding button 3 freezes motion and audio while gestures can still edit the composition. Existing artwork stays in the composition when brushes change.
 
 ---
 
@@ -35,15 +35,17 @@ Instant switching to `9:16` phone lock-screen framing (`1080×1920` export) with
 
 ---
 
-## How the 3-Button Mixer Works
+## Three-button controller mapping
 
-Each tactile button (`1`, `2`, `3`) maps 1-to-1 to one generative art layer, using **Short Tap** for layer mixing/focusing and **Hold (`0.5s`)** for global synth actions—so zero physical sliders or menus are needed:
+The physical buttons, simulated controller buttons in Dev Mode, and keyboard keys `1`, `2`, `3` all use the same mapping:
 
-| Button / Key | Layer | Short Tap (Mix & Sculpt) | Hold `0.5s` (or Shortcut) |
-| :---: | :--- | :--- | :--- |
-| **`1`** | **Flow Field** (Perlin Particle Trails) | **OFF → ON + SCULPT**<br>**IN MIX → SCULPT** (re-focus)<br>**SCULPT → OFF** (remove from mix) | **Mutate / Reseed** active layer (`R`) |
-| **`2`** | **Voronoi Crystals** (Stained-Glass Tessellation) | Same 3-step layer toggle/focus | **Cycle Color Palette** (`P`) |
-| **`3`** | **Wave Ripples** (Dual-Source Interference) | Same 3-step layer toggle/focus | **Export HD PNG Wallpaper** (`E`) |
+| Button / Key | Action |
+| :---: | :--- |
+| **1 / D2** | Cycle **Flow → Voronoi → Waves → Flow**, once per press. Starts in Flow. |
+| **2 / D3** | Cycle the active brush’s **color palette and harmony**, matching keyboard **P**. |
+| **3 / D4** | **Pause while held; release to resume.** Freezes animation, trails and audio; gesture edits remain live. |
+
+Holding 1 or 2 does not repeat their action. Long presses do not trigger extra actions; use **Z** for undo and **E** for export, or the toolbar. Finishing a stroke before a mode change prevents one gesture from mixing brush types. Use **A** or the toolbar for orientation. While paused, pinch or drag to edit all three modes; new Flow strokes appear as static glowing paths until release starts their particles. Depth, colors, and mode switching stay available. Keyboard focus loss releases local holds; USB disconnect releases physical holds.
 
 ### Left-Hand Gestures (`ml5.js` HandPose)
 - **Pinch (Thumb + Index):** Engages sculpting for whichever layer is marked `SCULPT`. Pinch distance is normalized against palm size (`wrist → middle_finger_mcp`) with hysteresis (`< 0.38` engage / `> 0.50` release) so pinching works reliably at any distance from the camera.
@@ -54,13 +56,19 @@ Each tactile button (`1`, `2`, `3`) maps 1-to-1 to one generative art layer, usi
   - **Wave Ripples:** Closer hand tightens twin-emitter spacing, increases spatial wave frequency, and concentrates ripple intensity around the pointer.
 - **Release Pinch → Lock:** Locks the active layer's sculpted `(X, Y, depth, tilt)` so you can lower your hand or tap another button to layer the next art type without disturbing the first.
 
+### Gesture-responsive synthesized audio
+
+Click **Sound** or press **M** once to enable browser audio. Flow uses warm, slowly breathing pads and airy texture; Voronoi adds soft glass bells over a velvet drone; Waves combines rounded resonant plucks with gently pulsing tones. All sound is synthesized locally through Web Audio, with stereo reverb, dark echoes, and smooth transitions; no audio samples are downloaded.
+
+Horizontal hand position moves the sound across stereo, vertical position selects harmonious notes, closeness shapes warmth and intensity, and speed adds texture and note activity. Button 2 changes the active brush’s colors and musical harmony. Holding button 3 fades all sound, including effect tails and cues, to silence while visual gesture editing stays available. Release resumes motion and enabled audio without replaying missed notes. Sound stays off if you muted it.
+
 ### Extra Testing Controls (Standalone Prototype)
 | Input | Action |
 | :--- | :--- |
 | **Mouse Drag (on canvas)** | Mouse fallback for left-hand pinch `(X, Y)` when testing without a webcam |
 | **Scroll Wheel** or **`↑` / `↓`** | Adjust active layer **Depth / Concentration (`0–100%`)** without a webcam |
 | **`A`** | Toggle `16:9 Desktop` (`1920×1080`) / `9:16 Phone` (`1080×1920`) framing |
-| **`M`** | Toggle optional subtle `p5.sound` ambient synth (filter tracks hand depth) |
+| **`M`** | Toggle optional gesture-responsive synthesized audio |
 | **`C`** | Toggle mirrored webcam + hand-skeleton PiP preview |
 | **`H`** | Hide / show HUD overlays |
 
@@ -72,10 +80,10 @@ Because webcam access (`ml5.js`) and Web Audio (`p5.sound`) require a local HTTP
 
 ```bash
 cd "standalone-prototype"
-python3 -m http.server 8765
+python3 -m http.server 8877 --bind 127.0.0.1
 ```
 
-Then open **`http://localhost:8765`** in Chrome or Safari and grant webcam permission (or drag + scroll directly on the canvas to test without a camera).
+Then open **`http://127.0.0.1:8877`** and grant webcam permission (or drag + scroll directly on the canvas to test without a camera). Use **Chrome or Edge** for the physical USB controller; other browsers can use the keyboard/mouse controls. If that port is occupied, choose another free port in the command and URL.
 
 ---
 
@@ -93,6 +101,7 @@ Final-project-genart/
 │   ├── engines.js                     # Coupled Flow/Voronoi/Wave physics + 4K unsharp export + trail GC
 │   ├── hand-tracker.js                # ml5.handPose pinch/depth/speed + 60fps glide + mouse fallback
 │   ├── hardware-ui.js                 # 3-button HardwareBridge (WebSerial-ready), HUD, p5.sound synth
+│   ├── serial-controller.js           # Native Web Serial reader at 9600 baud
 │   ├── sketch.js                      # Main coordinator, gesture stack, layer order, 4K PNG & 10s clip export
 │   └── screenshots/                   # Prototype UI captures
 ├── media/                             # Latest exported wallpapers, screenshots & demo recordings
@@ -101,18 +110,28 @@ Final-project-genart/
 
 ---
 
-## Phase 2: Arduino Uno Hardware & `p5.webserial` Plan
+## Arduino Uno connection — 9600 baud
 
-The standalone prototype already isolates button handling and feedback packets inside `HardwareBridge` ([`sketch.js`](./standalone-prototype/sketch.js)) so transitioning from keyboard testing to the physical right-hand 3-button controller requires minimal changes:
+1. Use the working [`ThreeButtonTest.ino`](./hardware/arduino/ThreeButtonTest/ThreeButtonTest.ino) sketch. Its existing 9600-baud DOWN/UP events work unchanged; no re-upload is needed to adopt the new app mapping.
+2. Wire each normally-open momentary button between its digital input and common GND: button 1 **D2**, button 2 **D3**, button 3 **D4**. `INPUT_PULLUP` needs no external resistors.
+3. Close Arduino Serial Monitor, open the local prototype in Chrome/Edge, click **Connect controller**, and select the Uno's USB port. Only one application can hold the port at a time.
+4. Confirm **USB: receiving** appears next to the tracking status. An open port alone is shown as **USB: waiting for Uno…**; if valid input stops, the app shows **USB: no button data**. Press **D** for Dev Mode to see the last USB message. Only one browser tab/application can use the Uno's serial port at a time.
+5. The browser's [`serial-controller.js`](./standalone-prototype/serial-controller.js) reads newline-delimited `B:1:DOWN` / `B:1:UP` events at **9600 baud**, including partial and bundled serial chunks. Startup banners are ignored. The once-per-second `STATUS D2=… D3=… D4=…` line recovers missed press/release edges; repeated status lines do not repeatedly cycle modes or colors.
+
+The reader uses native byte-stream reads where supported, with a default-reader fallback, and asserts the Uno adapter's DTR/RTS control lines like Serial Monitor. If valid button data stops for 3.5 seconds, stale held inputs are released and the visible USB status changes; receiving valid data restores the live status.
+
+The transport follows the native [Web Serial API](https://developer.chrome.com/docs/capabilities/serial). If the port disconnects while 3 is held, the browser releases the physical pause. Simulated buttons are available with **D** (Dev Mode); keyboard **1/2/3** also work without USB.
+
+### Planned feedback modules
 
 - **Controller Hardware (Arduino Uno / RedBoard):**
-  - **3× Momentary Tactile Pushbuttons** (`D2`, `D3`, `D4` with `INPUT_PULLUP`) — short tap vs. hold handled identically in `HardwareBridge`.
+  - **3× Momentary Tactile Pushbuttons** (`D2`, `D3`, `D4` with `INPUT_PULLUP`) — connected as described above.
   - **I2C 128×64 OLED Display** (`A4` SDA / `A5` SCL, using lightweight `SSD1306Ascii` to stay well inside the Uno's 2 KB SRAM).
   - **NeoPixel Ring / LED** (`D6`, updated on color change with capped brightness to prevent serial interrupt drops).
   - **Haptic Vibration Motor** (`D5` via transistor + flyback diode, or I2C `DRV2605L`) for tactile clicks and export confirmation.
-- **Bidirectional Serial Protocol (`p5.webserial`):**
+- **Feedback protocol preview (console only; output hardware is not implemented yet):**
   - **Arduino → p5.js:** `B:1:DOWN\n`, `B:1:UP\n` (piped directly into `HardwareBridge.pressDown(n)` / `pressUp(n)`).
-  - **p5.js → Arduino:** Compact packets already previewed via `HardwareBridge.getArduinoFeedbackPacket()`:
+  - **p5.js feedback preview:** `HardwareBridge.logFeedbackPacket()` logs potential output packets; these are not sent over USB yet:
     - `C:r,g,b` (NeoPixel palette accent color)
     - `T1:MIX FLOW+VORONOI` / `T2:VORONOI D64% LIVE` (2-line OLED readout)
     - `H:CLICK` / `H:PULSE` / `H:EXPORT_BUZZ` (haptic feedback cue)

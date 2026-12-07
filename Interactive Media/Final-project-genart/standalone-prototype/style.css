@@ -136,7 +136,8 @@ body:not(.user-mode) .selection-pill {
   transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 
-.status-pill[data-state="ready"] .status-dot {
+.status-pill[data-state="ready"] .status-dot,
+.status-pill[data-state="receiving"] .status-dot {
   background: #34d399;
 }
 
@@ -150,7 +151,8 @@ body:not(.user-mode) .selection-pill {
   box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.9);
 }
 
-.status-pill[data-state="fallback"] .status-dot {
+.status-pill[data-state="fallback"] .status-dot,
+.status-pill[data-state="silent"] .status-dot {
   background: #fbbf24;
 }
 

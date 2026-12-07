@@ -35,8 +35,11 @@ const synthState = {
   aspectIndex: 0,
   activeTool: "flow",
   isSculpting: false,
+  isPaused: false,
   currentDepth: 0.55,
   currentSpeed: 0,
+  pointerX: 0.5,
+  pointerY: 0.5,
   time: 0,
   toolPaletteIndices: { flow: 0, voronoi: 0, waves: 0 },
   palette: null, // Active tool's brush palette (only affects newly added elements)
@@ -45,6 +48,7 @@ const synthState = {
 let engine = null;
 let tracker = null;
 let ui = null;
+let controllerSerial = null;
 let artBuffer = null;
 let mainCanvas = null;
 
@@ -60,19 +64,31 @@ function setup() {
   syncActivePalette();
 
   ui = window.createHardwareUI({
-    onSelectTool: selectTool,
+    onCycleTool: cycleTool,
+    onSetPaused: setScenePaused,
     onUndo: undoLastGesture,
     onClear: clearCanvasComposition,
     onCyclePalette: cyclePalette,
     onExport: handleExportTrigger,
     onToggleAspect: toggleAspectRatio,
-    onToggleSound: () => { ui.sound.toggle(synthState.palette); syncUI(); },
+    onToggleController: () => controllerSerial.toggle(),
+    onToggleSound: toggleSound,
     onToggleCam: () => { tracker.toggleCamPip(); syncUI(); },
     onToggleDevMode: () => { ui.toggleDevMode(); syncUI(); },
   });
 
+  controllerSerial = window.createSerialController({
+    onLine: (line) => ui.hardware.receiveSerialLine(line),
+    onState: (state) => ui.setSerialState(state),
+    onData: (line) => ui.setControllerData(line),
+    onDisconnect: () => ui.hardware.releaseAll("serial"),
+    onError: (message) => ui.showToast(message),
+  });
+
   tracker = window.createHandTracker({
-    onStatus: (stateName, text) => ui.setTrackingStatus(stateName, text),
+    onStatus: (stateName, text) => {
+      if (!synthState.isPaused) ui.setTrackingStatus(stateName, text);
+    },
   });
 
   const dims = computeCanvasDisplaySize();
@@ -88,10 +104,13 @@ function setup() {
 
 function draw() {
   const dt = Math.max(0.008, Math.min(0.05, deltaTime / 1000));
-  synthState.time += dt;
+  if (!synthState.isPaused) synthState.time += dt;
 
+  // Editing remains live while paused; renderers freeze only autonomous motion.
   stepPointerAndGestures(dt);
-  ui.sound.modulate(synthState.currentDepth, synthState.currentSpeed);
+  ui.sound.modulate({ x: synthState.pointerX, y: synthState.pointerY,
+    depth: synthState.currentDepth, speed: synthState.currentSpeed,
+    active: synthState.isSculpting, dt });
 
   engine.renderComposite(artBuffer, composition, synthState, false);
   image(artBuffer, 0, 0, width, height);
@@ -135,10 +154,14 @@ function computeCanvasDisplaySize() {
 
 function rebuildArtBuffer() {
   const mode = ASPECT_MODES[synthState.aspectIndex];
-  if (artBuffer) artBuffer.remove();
+  const previous = artBuffer;
   artBuffer = createGraphics(mode.liveW, mode.liveH);
   artBuffer.pixelDensity(1);
-  if (engine) engine.clearFlowTrails();
+  if (previous) {
+    if (synthState.isPaused) artBuffer.image(previous, 0, 0, mode.liveW, mode.liveH);
+    previous.remove();
+  }
+  if (engine && !synthState.isPaused) engine.clearFlowTrails();
 }
 
 function syncActivePalette() {
@@ -156,6 +179,8 @@ function syncUI() {
 function stepPointerAndGestures(dt) {
   const prevSculpting = synthState.isSculpting;
   const ptr = tracker.update(dt, synthState.currentDepth);
+  synthState.pointerX = ptr.x;
+  synthState.pointerY = ptr.y;
 
   if (ptr.active) {
     if (ptr.source === "hand") synthState.currentDepth = ptr.depth;
@@ -425,13 +450,35 @@ function drawSculptOverlays() {
 // Actions: Tools, Undo, Clear, Palette, Framing & HD Export
 // ---------------------------------------------------------------------------
 function selectTool(toolId) {
+  if (synthState.isSculpting) {
+    onSculptEnd();
+    synthState.isSculpting = false;
+  }
   synthState.activeTool = toolId;
   syncActivePalette();
-  ui.sound.updateChord(synthState.palette);
+  ui.sound.setMode(toolId, synthState.palette);
   ui.sound.tick(toolId === "flow" ? 440 : toolId === "voronoi" ? 523.25 : 587.33, 0.045);
   ui.pulseNeoPixel();
   syncUI();
   ui.hardware.logFeedbackPacket(composition, synthState, "CLICK");
+}
+
+function cycleTool() {
+  const modes = ["flow", "voronoi", "waves"];
+  selectTool(modes[(modes.indexOf(synthState.activeTool) + 1) % modes.length]);
+}
+
+function setScenePaused(paused) {
+  if (synthState.isPaused === paused) return;
+  synthState.isPaused = paused;
+  engine?.setPaused?.(paused, composition);
+  ui.sound.setPaused(paused);
+  syncUI();
+}
+
+async function toggleSound() {
+  await ui.sound.toggle(synthState.palette, synthState.activeTool);
+  syncUI();
 }
 
 function undoLastGesture() {
@@ -671,15 +718,16 @@ function adjustDepth(delta) {
 // ---------------------------------------------------------------------------
 function keyPressed(event) {
   if (event && event.repeat) return;
+  if (event?.target?.matches("input, textarea, select, [contenteditable='true']")) return;
   const k = (key || "").toLowerCase();
 
-  if (key === "1" || key === "2" || key === "3") { ui.hardware.pressDown(Number(key)); return false; }
+  if (key === "1" || key === "2" || key === "3") { ui.hardware.pressDown(Number(key), "keyboard"); return false; }
   if (k === "z" || keyCode === BACKSPACE) { undoLastGesture(); return false; }
   if (k === "x") { clearCanvasComposition(); return false; }
   if (k === "p") { cyclePalette(); return false; }
   if (k === "e") { handleExportTrigger(); return false; }
   if (k === "a") { toggleAspectRatio(); return false; }
-  if (k === "m") { ui.sound.toggle(synthState.palette); syncUI(); return false; }
+  if (k === "m") { void toggleSound(); return false; }
   if (k === "c") { tracker.toggleCamPip(); syncUI(); return false; }
   if (k === "d") { ui.toggleDevMode(); syncUI(); return false; }
   if (k === "h") { ui.toggleHud(); return false; }
@@ -689,7 +737,7 @@ function keyPressed(event) {
 
 function keyReleased() {
   if (key === "1" || key === "2" || key === "3") {
-    ui.hardware.pressUp(Number(key));
+    ui.hardware.pressUp(Number(key), "keyboard");
     return false;
   }
 }

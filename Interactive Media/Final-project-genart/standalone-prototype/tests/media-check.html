@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Wallpaper Synth — media verification</title>
+<style>body{font:16px system-ui;max-width:900px;margin:32px auto;padding:0 20px}button,a{margin:8px 12px 8px 0;padding:10px}pre{white-space:pre-wrap}audio{display:block;width:100%}</style>
+<h1>Wallpaper Synth media checks</h1>
+<button id="render">Render three-mode audio preview</button>
+<button id="freeze">Check editable pause</button>
+<p id="status" role="status">Ready</p>
+<audio id="player" controls></audio>
+<a id="download" download="wallpaper-audio-preview.wav" hidden>Download preview WAV</a>
+<pre id="audio-results"></pre>
+<div id="scene"></div>
+<pre id="scene-results"></pre>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
+<script src="../palettes.js"></script>
+<script src="../gesture-sound.js"></script>
+<script src="../engines.js"></script>
+<script>
+function setup() { createCanvas(320,180).parent('scene'); pixelDensity(1); noLoop(); }
+function wav(buffer) {
+  const length=buffer.length, data=new ArrayBuffer(44+length*4), v=new DataView(data);
+  const text=(offset,s)=>{for(let i=0;i<s.length;i++)v.setUint8(offset+i,s.charCodeAt(i));};
+  text(0,'RIFF');v.setUint32(4,36+length*4,true);text(8,'WAVE');text(12,'fmt ');
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);
+  v.setUint32(24,buffer.sampleRate,true);v.setUint32(28,buffer.sampleRate*4,true);
+  v.setUint16(32,4,true);v.setUint16(34,16,true);text(36,'data');v.setUint32(40,length*4,true);
+  const l=buffer.getChannelData(0),r=buffer.getChannelData(1);
+  for(let i=0;i<length;i++) {v.setInt16(44+i*4,Math.round(Math.max(-1,Math.min(1,l[i]))*32767),true);v.setInt16(46+i*4,Math.round(Math.max(-1,Math.min(1,r[i]))*32767),true);}
+  return new Blob([data],{type:'audio/wav'});
+}
+function measure(buffer,from,to) {
+  let sum=0,peak=0,dc=0,count=0;
+  for(let c=0;c<2;c++) {
+    const a=buffer.getChannelData(c);
+    for(let i=Math.floor(from*buffer.sampleRate);i<Math.floor(to*buffer.sampleRate);i++) {
+      peak=Math.max(peak,Math.abs(a[i]));sum+=a[i]*a[i];dc+=a[i];count++;
+    }
+  }
+  return {peak:+peak.toFixed(6),rms:+Math.sqrt(sum/count).toFixed(6),dc:+(dc/count).toFixed(7)};
+}
+document.getElementById('render').onclick=async()=>{
+  const status=document.getElementById('status'),button=document.getElementById('render');
+  button.disabled=true;status.textContent='Rendering 34 seconds of synthesized audio…';
+  try {
+    const context=new OfflineAudioContext(2,44100*34,44100);
+    const sound=window.createGestureSound({contextFactory:()=>context});
+    await sound.toggle(window.WALLPAPER_PALETTES[0],'flow');
+    const tasks=[];
+    for(let i=1;i<340;i++) {
+      const t=i/10;
+      tasks.push(context.suspend(t).then(async()=>{
+        if(i===80)sound.setMode('voronoi',window.WALLPAPER_PALETTES[2]);
+        if(i===160)sound.setMode('waves',window.WALLPAPER_PALETTES[3]);
+        if(i===260)sound.setPaused(true);
+        if(i===280)sound.setPaused(false);
+        if(i===320)await sound.toggle();
+        sound.modulate({dt:.1,x:.5+.38*Math.sin(t*.6),y:.5+.4*Math.sin(t*.37),
+          depth:.5+.4*Math.sin(t*.3),speed:.35+.3*Math.sin(t*.8),active:t%6<4});
+        if(i===267){sound.tick(440);sound.exportChime(window.WALLPAPER_PALETTES[3]);}
+        await context.resume();
+      }));
+    }
+    const buffer=await context.startRendering();await Promise.all(tasks);
+    const result={flow:measure(buffer,3,7),voronoi:measure(buffer,10,15),waves:measure(buffer,19,25),
+      paused:measure(buffer,26.3,27.8),resumed:measure(buffer,29,31),muted:measure(buffer,33,34),
+      total:measure(buffer,0,34),noteCount:sound.getDiagnostics().noteCount};
+    if(result.total.peak>=.98)throw new Error('Audio clipping check failed');
+    if(result.paused.rms>0.000001||result.muted.rms>0.000001)throw new Error('Pause or mute leaked sound');
+    if(['flow','voronoi','waves','resumed'].some((k)=>result[k].rms<.001))throw new Error('A mode is unexpectedly silent');
+    const url=URL.createObjectURL(wav(buffer));
+    document.getElementById('player').src=url;
+    const link=document.getElementById('download');link.href=url;link.hidden=false;
+    document.getElementById('audio-results').textContent=JSON.stringify(result,null,2);
+    status.textContent='Audio render passed: all modes audible, no clipping, pause and mute silent.';
+  } catch(error) {status.textContent='Audio check failed: '+error.message;}
+  finally {button.disabled=false;}
+};
+document.getElementById('freeze').onclick=()=>{
+  const result=document.getElementById('scene-results');
+  const pg=createGraphics(320,180);pg.pixelDensity(1);
+  try {
+    const e=window.createCoupledArtEngine(),pal=window.WALLPAPER_PALETTES[0];
+    const state={palette:pal,activeTool:'flow',time:0,isPaused:false,currentDepth:.6,currentSpeed:.2};
+    const comp={seed:12345,flowCurrents:[{palette:pal,points:[
+      {x:.2,y:.3,vx:.6,vy:.3,depth:.6,speed:.2},{x:.6,y:.6,vx:.6,vy:.3,depth:.6,speed:.2}]}],
+      crystalNuclei:[],waveEmitters:[],liveFlowStroke:null,liveWavePreview:null,layerOrder:['flow']};
+    for(let i=0;i<12;i++){state.time+=1/60;e.renderComposite(pg,comp,state);}
+    state.isPaused=true;e.setPaused(true,comp);
+    const motion=JSON.stringify(e.getSimulationSnapshot());
+    const pixels=()=>Array.from(pg.drawingContext.getImageData(0,0,320,180).data);
+    // Canvas compositing can round a channel by one level between GPU readbacks.
+    const same=(a,b,tolerance=0)=>a.length===b.length&&a.every((v,i)=>Math.abs(v-b[i])<=tolerance);
+    e.renderComposite(pg,comp,state);const initial=pixels();
+    e.renderComposite(pg,comp,state);const stable=same(initial,pixels(),1);
+    comp.crystalNuclei=Array.from({length:6},(_,i)=>({x:.18+i*.11,y:.28+(i%2)*.3,
+      depth:.6,speed:.2,palette:pal,toneBias:.5,phase:i}));
+    comp.waveEmitters=[{x:.7,y:.4,depth:.6,speed:.2,palette:pal,phase:1}];
+    comp.liveFlowStroke={palette:pal,points:[{x:.25,y:.75,depth:.7,speed:.2,vx:.6,vy:0},
+      {x:.65,y:.75,depth:.7,speed:.2,vx:.6,vy:0}]};
+    comp.layerOrder=['voronoi','waves','flow'];
+    e.renderComposite(pg,comp,state);const edited=pixels();
+    e.renderComposite(pg,comp,state);const editedStable=same(edited,pixels(),1);
+    const frozen=motion===JSON.stringify(e.getSimulationSnapshot());
+    state.isPaused=false;e.setPaused(false,comp);state.time+=1/60;e.renderComposite(pg,comp,state);
+    const resumed=motion!==JSON.stringify(e.getSimulationSnapshot());
+    const report={frozenPixelsStable:stable,gesturesChangePausedArtwork:!same(initial,edited),
+      editedPixelsStable:editedStable,particlesUnchangedDuringEdit:frozen,resumeMovesParticles:resumed};
+    if([stable,!same(initial,edited),editedStable,frozen,resumed].some((v)=>!v))throw new Error(JSON.stringify(report));
+    image(pg,0,0);result.textContent=JSON.stringify(report,null,2);
+  } catch(error) {result.textContent='Scene check failed: '+error.message;}
+  finally {pg.remove();}
+};
+</script>
+</html>
