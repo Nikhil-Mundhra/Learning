@@ -1,13 +1,17 @@
 /*
   Arduino Uno: test three two-terminal, normally-open momentary switches.
 
-  Button 1 (cycle art mode):    D2 --- switch --- GND
-  Button 2 (color palette):      D3 --- switch --- GND
+  Button 1 (cycle art mode):    D3 --- switch --- GND
+  Button 2 (color palette):      D2 --- switch --- GND
   Button 3 (hold motion/audio):     D4 --- switch --- GND
 
   Either terminal can connect to GND. All three GND wires can share GND.
-  INPUT_PULLUP supplies the bias internally; no external resistors or 5V
-  connection are needed. Released = HIGH; pressed/closed = LOW.
+  INPUT_PULLUP supplies the button bias internally; the switches need no
+  external resistors or 5V connection. Released = HIGH; pressed/closed = LOW.
+
+  Button LEDs: 1=D11, 2=D10, 3=D9. Each pin connects through its own
+  220-330 ohm resistor to an LED anode (+); the LED cathode (-) goes to GND.
+  Each LED stays on while its corresponding button is pressed.
 
   Serial Monitor: 9600 baud. Reports one DOWN/UP per debounced change,
   plus a STATUS line every second, even when no buttons are pressed.
@@ -16,7 +20,9 @@
   sketch and as the live controller. Mode/format changes happen once per press.
 */
 
-const byte BUTTON_PINS[] = {2, 3, 4};
+// Logical button order follows the physical labels, correcting swapped wires.
+const byte BUTTON_PINS[] = {3, 2, 4};
+const byte LED_PINS[] = {11, 10, 9};
 const byte BUTTON_COUNT = sizeof(BUTTON_PINS) / sizeof(BUTTON_PINS[0]);
 const unsigned long DEBOUNCE_MS = 30;
 const unsigned long STATUS_INTERVAL_MS = 1000;
@@ -32,12 +38,14 @@ void setup() {
   digitalWrite(LED_BUILTIN, LOW);
 
   for (byte i = 0; i < BUTTON_COUNT; i++) {
+    digitalWrite(LED_PINS[i], LOW);
+    pinMode(LED_PINS[i], OUTPUT);
     pinMode(BUTTON_PINS[i], INPUT_PULLUP);
     lastReading[i] = digitalRead(BUTTON_PINS[i]);
     lastChangeAt[i] = millis();
   }
 
-  Serial.println(F("Three-button test ready. Pins: 1=D2, 2=D3, 3=D4."));
+  Serial.println(F("Three-button test ready. Pins: 1=D3, 2=D2, 3=D4."));
   Serial.println(F("DOWN = pressed/closed; UP = released/open."));
   Serial.println(F("9600 baud. STATUS every second: 1=open, 0=closed."));
 }
@@ -62,7 +70,9 @@ void loop() {
       Serial.println(stableState[i] == LOW ? F(":DOWN") : F(":UP"));
     }
 
-    anyPressed = anyPressed || (stableState[i] == LOW);
+    const bool pressed = stableState[i] == LOW;
+    digitalWrite(LED_PINS[i], pressed ? HIGH : LOW);
+    anyPressed = anyPressed || pressed;
   }
 
   digitalWrite(LED_BUILTIN, anyPressed ? HIGH : LOW);

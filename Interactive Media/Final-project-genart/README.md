@@ -41,8 +41,8 @@ The physical buttons, simulated controller buttons in Dev Mode, and keyboard key
 
 | Button / Key | Action |
 | :---: | :--- |
-| **1 / D2** | Cycle **Flow → Voronoi → Waves → Flow**, once per press. Starts in Flow. |
-| **2 / D3** | Cycle the active brush’s **color palette and harmony**, matching keyboard **P**. |
+| **1 / D3** | Cycle **Flow → Voronoi → Waves → Flow**, once per press. Starts in Flow. |
+| **2 / D2** | Cycle the active brush’s **color palette and harmony**, matching keyboard **P**. |
 | **3 / D4** | **Pause while held; release to resume.** Freezes animation, trails and audio; gesture edits remain live. |
 
 Holding 1 or 2 does not repeat their action. Long presses do not trigger extra actions; use **Z** for undo and **E** for export, or the toolbar. Finishing a stroke before a mode change prevents one gesture from mixing brush types. Use **A** or the toolbar for orientation. While paused, pinch or drag to edit all three modes; new Flow strokes appear as static glowing paths until release starts their particles. Depth, colors, and mode switching stay available. Keyboard focus loss releases local holds; USB disconnect releases physical holds.
@@ -112,11 +112,11 @@ Final-project-genart/
 
 ## Arduino Uno connection — 9600 baud
 
-1. Use the working [`ThreeButtonTest.ino`](./hardware/arduino/ThreeButtonTest/ThreeButtonTest.ino) sketch. Its existing 9600-baud DOWN/UP events work unchanged; no re-upload is needed to adopt the new app mapping.
-2. Wire each normally-open momentary button between its digital input and common GND: button 1 **D2**, button 2 **D3**, button 3 **D4**. `INPUT_PULLUP` needs no external resistors.
+1. Upload the current [`ThreeButtonTest.ino`](./hardware/arduino/ThreeButtonTest/ThreeButtonTest.ino) sketch once to apply the software correction for the swapped button 1/2 wires, and refresh the browser to load its matching status parser. Communication remains at 9600 baud.
+2. Each normally-open momentary button connects its digital input to common GND: physical button 1 **D3**, button 2 **D2**, button 3 **D4**. `INPUT_PULLUP` needs no external resistors. LEDs on **D11**, **D10**, and **D9** follow buttons 1, 2, and 3 respectively.
 3. Close Arduino Serial Monitor, open the local prototype in Chrome/Edge, click **Connect controller**, and select the Uno's USB port. Only one application can hold the port at a time.
 4. Confirm **USB: receiving** appears next to the tracking status. An open port alone is shown as **USB: waiting for Uno…**; if valid input stops, the app shows **USB: no button data**. Press **D** for Dev Mode to see the last USB message. Only one browser tab/application can use the Uno's serial port at a time.
-5. The browser's [`serial-controller.js`](./standalone-prototype/serial-controller.js) reads newline-delimited `B:1:DOWN` / `B:1:UP` events at **9600 baud**, including partial and bundled serial chunks. Startup banners are ignored. The once-per-second `STATUS D2=… D3=… D4=…` line recovers missed press/release edges; repeated status lines do not repeatedly cycle modes or colors.
+5. The browser's [`serial-controller.js`](./standalone-prototype/serial-controller.js) reads newline-delimited `B:1:DOWN` / `B:1:UP` events at **9600 baud**, including partial and bundled serial chunks. Startup banners are ignored. The once-per-second `STATUS D3=… D2=… D4=…` line lists inputs in logical button order and recovers missed press/release edges; repeated status lines do not repeatedly cycle modes or colors. The browser also accepts the earlier sketch's `D2, D3, D4` status order.
 
 The reader uses native byte-stream reads where supported, with a default-reader fallback, and asserts the Uno adapter's DTR/RTS control lines like Serial Monitor. If valid button data stops for 3.5 seconds, stale held inputs are released and the visible USB status changes; receiving valid data restores the live status.
 

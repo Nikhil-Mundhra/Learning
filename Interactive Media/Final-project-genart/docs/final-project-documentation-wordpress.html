@@ -1,0 +1,380 @@
+<!-- wp:heading {"level":2} -->
+<h2 class="wp-block-heading">Project Concept</h2>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>For my final project, I built a handheld Genart wallpaper maker that lets you create 4K desktop (16:9) and phone (9:16) wallpapers with both hands. My first idea used AI image generation and physical sliders, which felt slow and awkward to use at a showcase. I dropped the AI image part and simplified the hardware so everything renders live in p5.js and responds right away.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>Your left hand moves in front of the webcam using ml5.js HandPose to draw on the canvas, while your right hand holds a cardboard 3-button controller wrapped in fabric and wired to an Arduino Uno. Every canvas starts dark and blank so you can build up your own mix of three generative art layers: Flow Field particle trails, Voronoi Crystals, and Wave Ripples. When you like how it looks, you can export a clean 4K PNG wallpaper or a 10-second video clip with none of the menus or overlays in the shot.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":2} -->
+<h2 class="wp-block-heading">Final Outcome</h2>
+<!-- /wp:heading -->
+
+<!-- wp:html -->
+<iframe src="https://drive.google.com/file/d/1tRHiqq3FTS2qLvl831Aeim9x0iIhGjPs/preview" width="100%" height="380" style="border: 0; border-radius: 10px;" allow="fullscreen" allowfullscreen title="Genart Wallpaper Maker setup and handheld controller"></iframe>
+<p style="font-size: 0.9em; margin-top: 6px;">Holding the cardboard and fabric controller while drawing Flow Field trails on screen. (<a href="https://drive.google.com/file/d/1tRHiqq3FTS2qLvl831Aeim9x0iIhGjPs/view?usp=drive_link" target="_blank" rel="noreferrer noopener">Open photo on Google Drive</a>)</p>
+<!-- /wp:html -->
+
+<!-- wp:paragraph -->
+<p><em>[INSERT VIDEO HERE: Add a short video showing both hands interacting with the screen and the physical controller.]</em></p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>Some wallpapers exported from the Genart wallpaper maker:</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:html -->
+<div style="position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 10px;">
+  <iframe src="https://drive.google.com/file/d/13H9U-AM7YExjryUVWf_OH-A0LhaJ9J54/preview" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;" allow="fullscreen" allowfullscreen title="Wallpaper example 1: Voronoi facets, Flow currents, and Wave ripples"></iframe>
+</div>
+<p style="font-size: 0.9em; margin-top: 6px;">Multi-palette Voronoi facets layered with Flow currents and Wave ripples. (<a href="https://drive.google.com/file/d/13H9U-AM7YExjryUVWf_OH-A0LhaJ9J54/view?usp=drive_link" target="_blank" rel="noreferrer noopener">Open on Google Drive</a>)</p>
+<!-- /wp:html -->
+
+<!-- wp:html -->
+<div style="position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 10px;">
+  <iframe src="https://drive.google.com/file/d/1dlWXs2JW2nzr_b7ur5Coz1SQKxLZeg4d/preview" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;" allow="fullscreen" allowfullscreen title="Wallpaper example 2: Large magenta and violet Voronoi shards with Flow trails"></iframe>
+</div>
+<p style="font-size: 0.9em; margin-top: 6px;">Large Voronoi shards bending Flow trails in magenta and violet. (<a href="https://drive.google.com/file/d/1dlWXs2JW2nzr_b7ur5Coz1SQKxLZeg4d/view?usp=drive_link" target="_blank" rel="noreferrer noopener">Open on Google Drive</a>)</p>
+<!-- /wp:html -->
+
+<!-- wp:html -->
+<div style="position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 10px;">
+  <iframe src="https://drive.google.com/file/d/15-KTiTUeik-h1cLWBvSOEKLuu74sGeEZ/preview" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;" allow="fullscreen" allowfullscreen title="Wallpaper example 3: All three layers mixed in Obsidian Ember"></iframe>
+</div>
+<p style="font-size: 0.9em; margin-top: 6px;">All three layers mixed in Obsidian Ember, with Wave interference rings passing through Voronoi facets. (<a href="https://drive.google.com/file/d/15-KTiTUeik-h1cLWBvSOEKLuu74sGeEZ/view?usp=drive_link" target="_blank" rel="noreferrer noopener">Open on Google Drive</a>)</p>
+<!-- /wp:html -->
+
+<!-- wp:paragraph -->
+<p>All code and project files are on GitHub: <a href="https://github.com/Nikhil-Mundhra/Learning/tree/main/Interactive%20Media/Final-project-genart" target="_blank" rel="noreferrer noopener">Final-project-genart</a>.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":2} -->
+<h2 class="wp-block-heading">How the Implementation Works</h2>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>The project has two parts: a p5.js web app that runs webcam hand tracking, live generative art, sound, and 4K exports, and a 3-button Arduino Uno controller plugged in over USB serial.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">Interaction Design</h3>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>I wanted you to stay focused on the canvas without looking down at a keyboard or dragging sliders. Splitting the controls between two hands lets your left hand move freely in front of the camera while your right thumb clicks the physical buttons by feel.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>On the webcam side, drawing only turns on while you pinch your thumb and index finger together. I normalized the pinch distance against your palm size (wrist to middle knuckle) and added a small hysteresis gap so pinching still works whether your hand is close to the camera or pulled back. Releasing the pinch stamps your stroke onto the canvas so lowering your hand never messes up what you already drew.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>Position (X, Y): controls where Flow currents go, where Voronoi crystal centers are planted, or where Wave emitters drop.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Depth (how close your hand is): controls density, like tighter Flow curls, closer crystal clusters, and tighter Wave rings.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Speed: moving slowly makes smooth trails and calm clusters; fast sweeps create higher-energy lines and scattered shards.</li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->
+
+<!-- wp:paragraph -->
+<p>In my earlier proposal, I planned tap-and-hold double actions on every button. After testing it, giving each button one clear job felt much easier to pick up. Physical buttons 1, 2, and 3 are also mapped to keyboard keys 1, 2, and 3 so you can try everything without the controller plugged in:</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>Button 1 / Key 1 (top): cycles the active brush between Flow, Voronoi, and Waves. Anything already drawn stays on the canvas so the three styles layer together.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Button 2 / Key 2 (middle): cycles the active brush through 8 color palettes and changes the musical chord.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Button 3 / Key 3 (bottom): pauses all motion and fades the audio out while held down, while still letting you pinch and edit the frozen frame. Letting go starts everything moving again.</li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->
+
+<!-- wp:paragraph -->
+<p>There is also optional Web Audio sound (click Sound or press M). Each brush has its own texture: soft pads for Flow, glass bells for Voronoi, and rounded plucks for Waves. Moving left or right pans the sound, moving up or down picks notes from the palette's chord, and bringing your hand closer brightens the tone.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">Physical Construction</h3>
+<!-- /wp:heading -->
+
+<!-- wp:html -->
+<div style="position: relative; width: 100%; height: 380px; overflow: hidden; border-radius: 10px;">
+  <iframe src="https://drive.google.com/file/d/17L3jp8hbufLZunTIQ6ip_fM3njdW9Zil/preview" style="position: absolute; top: 50%; left: 50%; width: 380px; height: 507px; border: 0; transform: translate(-50%, -50%) rotate(-90deg);" allow="fullscreen" allowfullscreen title="Cardboard and fabric handheld controller with Arduino box and LEDs"></iframe>
+</div>
+<p style="font-size: 0.9em; margin-top: 6px;">The cardboard and fabric controller sitting in its dock on top of the cardboard Arduino box, with the yellow, red, and blue indicator LEDs on the side. (<a href="https://drive.google.com/file/d/17L3jp8hbufLZunTIQ6ip_fM3njdW9Zil/view?usp=drive_link" target="_blank" rel="noreferrer noopener">Open photo on Google Drive</a>)</p>
+<!-- /wp:html -->
+
+<!-- wp:paragraph -->
+<p>I built the handheld controller out of cardboard and wrapped the sides and back in soft grey knit fabric so it sits comfortably in the right hand. Three round red momentary pushbuttons sit in a vertical row down the front so your thumb can reach all three easily.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>The Arduino Uno and wiring stay inside a cardboard box on the desk, with a cardboard dock on top to hold the controller when you put it down. Three colored LEDs (yellow, red, and blue) stick out of the side of the box and light up whenever you press their matching button. While wiring buttons 1 and 2, I accidentally swapped their wires on pins D3 and D2. Instead of taking the box apart to rewire them, I fixed the pin order in the Arduino code and serial parser.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">Arduino Code</h3>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>Components used: Arduino Uno, 3 momentary pushbuttons, 3 LEDs (yellow, red, blue), 3 resistors (220 to 330 ohm), jumper wires, breadboard, cardboard, and knit fabric.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>I kept the visual and audio logic in p5.js so the Arduino only has to read buttons, drive the LEDs, and send clean serial messages. Each switch uses INPUT_PULLUP (no external button resistors needed; released reads HIGH and pressed reads LOW) with a 30 ms debounce using millis(). When a button changes state, the Uno prints B:1:DOWN or B:1:UP at 9600 baud and turns on its LED on pin D11, D10, or D9. It also sends a STATUS line once per second so the browser can tell the board is still connected and catch any missed press or release.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>Full Arduino sketch on GitHub: <a href="https://github.com/Nikhil-Mundhra/Learning/blob/main/Interactive%20Media/Final-project-genart/hardware/arduino/ThreeButtonTest/ThreeButtonTest.ino" target="_blank" rel="noreferrer noopener">ThreeButtonTest.ino</a></p>
+<!-- /wp:paragraph -->
+
+<!-- wp:html -->
+<pre class="EnlighterJSRAW" data-enlighter-language="cpp" data-enlighter-theme="classic">/*
+  Arduino Uno: three two-terminal, normally-open momentary switches + LEDs.
+
+  Button 1 (cycle art mode):    D3 --- switch --- GND
+  Button 2 (color palette):     D2 --- switch --- GND
+  Button 3 (hold motion/audio): D4 --- switch --- GND
+
+  Button LEDs: 1=D11, 2=D10, 3=D9 (each through a 220-330 ohm resistor to GND).
+  Serial: 9600 baud. Reports DOWN/UP per debounced change plus a 1 Hz STATUS line.
+*/
+
+// Logical button order follows the physical labels, correcting swapped wires.
+const byte BUTTON_PINS[] = {3, 2, 4};
+const byte LED_PINS[] = {11, 10, 9};
+const byte BUTTON_COUNT = sizeof(BUTTON_PINS) / sizeof(BUTTON_PINS[0]);
+const unsigned long DEBOUNCE_MS = 30;
+const unsigned long STATUS_INTERVAL_MS = 1000;
+
+byte lastReading[BUTTON_COUNT] = {HIGH, HIGH, HIGH};
+byte stableState[BUTTON_COUNT] = {HIGH, HIGH, HIGH};
+unsigned long lastChangeAt[BUTTON_COUNT] = {0, 0, 0};
+unsigned long lastStatusAt = 0;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, LOW);
+
+  for (byte i = 0; i &lt; BUTTON_COUNT; i++) {
+    digitalWrite(LED_PINS[i], LOW);
+    pinMode(LED_PINS[i], OUTPUT);
+    pinMode(BUTTON_PINS[i], INPUT_PULLUP);
+    lastReading[i] = digitalRead(BUTTON_PINS[i]);
+    lastChangeAt[i] = millis();
+  }
+
+  Serial.println(F("Three-button test ready. Pins: 1=D3, 2=D2, 3=D4."));
+  Serial.println(F("DOWN = pressed/closed; UP = released/open."));
+  Serial.println(F("9600 baud. STATUS every second: 1=open, 0=closed."));
+}
+
+void loop() {
+  const unsigned long now = millis();
+  bool anyPressed = false;
+
+  for (byte i = 0; i &lt; BUTTON_COUNT; i++) {
+    const byte reading = digitalRead(BUTTON_PINS[i]);
+
+    if (reading != lastReading[i]) {
+      lastReading[i] = reading;
+      lastChangeAt[i] = now;
+    }
+
+    if ((now - lastChangeAt[i] &gt;= DEBOUNCE_MS) &amp;&amp;
+        (reading != stableState[i])) {
+      stableState[i] = reading;
+      Serial.print(F("B:"));
+      Serial.print(i + 1);
+      Serial.println(stableState[i] == LOW ? F(":DOWN") : F(":UP"));
+    }
+
+    const bool pressed = stableState[i] == LOW;
+    digitalWrite(LED_PINS[i], pressed ? HIGH : LOW);
+    anyPressed = anyPressed || pressed;
+  }
+
+  digitalWrite(LED_BUILTIN, anyPressed ? HIGH : LOW);
+
+  if (now - lastStatusAt &gt;= STATUS_INTERVAL_MS) {
+    lastStatusAt = now;
+    Serial.print(F("STATUS"));
+    for (byte i = 0; i &lt; BUTTON_COUNT; i++) {
+      Serial.print(F(" D"));
+      Serial.print(BUTTON_PINS[i]);
+      Serial.print('=');
+      Serial.print(stableState[i] == LOW ? 0 : 1);
+    }
+    Serial.println();
+  }
+}</pre>
+<!-- /wp:html -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">Circuit Schematic</h3>
+<!-- /wp:heading -->
+
+<!-- wp:html -->
+<iframe src="https://drive.google.com/file/d/1jSYEZCQec4MOTiRla0JWcgaqTU_8W2u8/preview" width="100%" height="380" style="border: 0; border-radius: 10px;" allow="fullscreen" allowfullscreen title="Circuit schematic for Arduino Uno, three buttons, and three LEDs"></iframe>
+<p style="font-size: 0.9em; margin-top: 6px;">Circuit schematic for the Arduino Uno, three buttons, and three LEDs. (<a href="https://drive.google.com/file/d/1jSYEZCQec4MOTiRla0JWcgaqTU_8W2u8/view" target="_blank" rel="noreferrer noopener">Open schematic on Google Drive</a>)</p>
+<!-- /wp:html -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>Button 1 (Mode cycle): D3 to switch to GND; LED on D11 through a 220 to 330 ohm resistor to GND.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Button 2 (Color palette): D2 to switch to GND; LED on D10 through a 220 to 330 ohm resistor to GND.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Button 3 (Hold to pause): D4 to switch to GND; LED on D9 through a 220 to 330 ohm resistor to GND.</li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">p5.js Code</h3>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>I built the p5.js app before wiring the controller, using keys 1, 2, 3 and mouse drag + scroll as backups so I could test everything without the Arduino or webcam plugged in. The code is split across a few separate JS files (<a href="https://github.com/Nikhil-Mundhra/Learning/tree/main/Interactive%20Media/Final-project-genart/standalone-prototype" target="_blank" rel="noreferrer noopener">view the p5.js folder on GitHub</a>):</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>sketch.js: runs the main loop, keeps an undo history stack for every stamped gesture, orders layers by most recent edit, and handles 4K PNG export (3840x2160 or 2160x3840) and 10-second video clip recording.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>engines.js: draws the Flow, Voronoi, and Wave layers and links their physics (Voronoi edges bend Flow particles, and Wave interference shifts Voronoi crystals and ripples Flow trails), plus sharpening, light film grain, and a vignette on export.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>hand-tracker.js: runs ml5.handPose on the webcam, maps the center 20% to 80% of the camera frame across the full canvas, ignores single-frame jump glitches, and smooths hand motion at 60 fps.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>palettes.js and gesture-sound.js: hold the 8 color palettes (each with a 4-note chord) and generate the browser audio locally through Web Audio with reverb and delay.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>hardware-ui.js and serial-controller.js: run the HUD, the Dev Mode simulated controller panel (press D), and the USB serial connection.</li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->
+
+<!-- wp:paragraph -->
+<p>Try the live p5.js sketch below (keys 1, 2, 3 act like the controller buttons, pinch your left hand or drag and scroll with the mouse to draw, M toggles sound, A switches 16:9 / 9:16, and E exports):</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:html -->
+<iframe src="https://editor.p5js.org/Nikhil-Mundhra/full/XGSRg4G-Z" width="700" height="500" style="border: 0; border-radius: 10px;" allow="camera; microphone" title="Genart Wallpaper Maker"></iframe>
+<!-- /wp:html -->
+
+<!-- wp:heading {"level":3} -->
+<h3 class="wp-block-heading">Communication Between Arduino and p5.js</h3>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>I wrote serial-controller.js directly with the browser's native Web Serial API (navigator.serial in Chrome and Edge) at 9600 baud. Clicking "Connect controller" opens the Uno's USB port and sets the DTR and RTS lines so it behaves like Arduino's Serial Monitor.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>The Arduino sends plain text lines over USB: B:1:DOWN or B:1:UP on button presses and releases, plus STATUS D3=1 D2=1 D4=1 once a second (1 = released, 0 = pressed). In p5.js, hardware-ui.js ignores startup text, reads both line types, and tracks input sources separately (serial, keyboard, pointer) so repeated status lines never double-trigger a brush or palette switch while still fixing any missed edge. If serial data stops for 3.5 seconds or the USB cable gets unplugged, p5.js releases any held pause and updates the USB status label.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":2} -->
+<h2 class="wp-block-heading">How This Was Made</h2>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>Tools used: Arduino IDE, p5.js, ml5.js (HandPose), Web Audio API / p5.sound, Chrome Web Serial API, cardboard, knit fabric, jumper wires, and GitHub.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>How AI was used: I used AI assistants to talk through narrowing the early idea down and to help write and refactor parts of the JavaScript code, especially the cross-layer physics math in engines.js, the Web Audio sound code in gesture-sound.js, and the Web Serial parser and tests. I also used AI to troubleshoot hand-tracking jitter and serial connection bugs. Whenever AI wrote a piece of code, I tested it live with my webcam and the Arduino buttons and changed the thresholds, visuals, and button behavior until it felt right.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":2} -->
+<h2 class="wp-block-heading">What I Am Proud Of</h2>
+<!-- /wp:heading -->
+
+<!-- wp:paragraph -->
+<p>I am most proud of how the three generative layers react to each other. Watching Flow particles bend across Voronoi crystal edges while Wave rings gently warp both layers makes quick hand movements turn into wallpapers I actually want to use. I am also glad I simplified the controls from my first proposal. Wrapping the cardboard handle in fabric and keeping the controller to three clear buttons with LED feedback on the box made it comfortable to hold and easy for someone else to figure out right away.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":2} -->
+<h2 class="wp-block-heading">Future Improvements</h2>
+<!-- /wp:heading -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>Replace the cardboard box and handle with a sturdier 3D-printed or laser-cut enclosure so the wiring and buttons hold up better over time.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Add the physical feedback outputs from my earlier plan, like a small I2C OLED display, a NeoPixel ring, or a vibration motor driven over serial from p5.js.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Make the controller wireless (for example with an ESP32 over Bluetooth) so the cable does not pull on your hand, and add a QR code after exporting so people can download their 9:16 wallpaper straight to their phone.</li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->
+
+<!-- wp:heading {"level":2} -->
+<h2 class="wp-block-heading">References</h2>
+<!-- /wp:heading -->
+
+<!-- wp:list -->
+<ul class="wp-block-list"><!-- wp:list-item -->
+<li>The Coding Train, <a href="https://thecodingtrain.com/tracks/ml5js-beginners-guide/ml5/hand-pose" target="_blank" rel="noreferrer noopener">ml5.js Hand Pose Painting</a></li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>p5js.ai Gallery, <a href="https://p5js.ai/gallery/s/ai-flow-field-perlin-noise-particle-trails-mesmerizing-gener" target="_blank" rel="noreferrer noopener">Flow Field (Perlin Noise Particle Trails)</a></li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>p5js.ai Gallery, <a href="https://p5js.ai/gallery/s/ai-voronoi-crystals-stained-glass-tessellation-beautiful-cry" target="_blank" rel="noreferrer noopener">Voronoi Crystals (Stained Glass Tessellation)</a></li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>p5js.ai Gallery, <a href="https://p5js.ai/gallery/s/ai-wave-function-simulator-physics-interference-visualizatio" target="_blank" rel="noreferrer noopener">Wave Function Simulator (Physics Interference)</a></li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Steve's Makerspace, <a href="https://youtu.be/_9yK32iUHm0" target="_blank" rel="noreferrer noopener">Wavy Line Art Maker in p5.js</a></li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Federico Pepe, <a href="https://github.com/federico-pepe/nice-color-palettes" target="_blank" rel="noreferrer noopener">nice-color-palettes</a></li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Chrome Developers, <a href="https://developer.chrome.com/docs/capabilities/serial" target="_blank" rel="noreferrer noopener">Web Serial API Documentation</a></li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Arduino Docs, <a href="https://docs.arduino.cc/built-in-examples/digital/InputPullupSerial" target="_blank" rel="noreferrer noopener">INPUT_PULLUP</a> and <a href="https://docs.arduino.cc/built-in-examples/digital/Debounce" target="_blank" rel="noreferrer noopener">Debounce</a> examples</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Libraries &amp; Kits: <a href="https://p5js.org/" target="_blank" rel="noreferrer noopener">p5.js &amp; p5.sound</a>, <a href="https://ml5js.org/" target="_blank" rel="noreferrer noopener">ml5.js</a>, and <a href="https://learn.sparkfun.com/tutorials/sparkfun-inventors-kit-experiment-guide---v41" target="_blank" rel="noreferrer noopener">SparkFun Inventor's Kit v4.1.2</a></li>
+<!-- /wp:list-item --></ul>
+<!-- /wp:list -->

@@ -72,7 +72,10 @@
           else this.pressUp(n, "serial");
           return true;
         }
-        const status = /^STATUS D2=([01]) D3=([01]) D4=([01])$/.exec(text);
+        // Firmware lists pins in logical button order. Keep the previous
+        // wiring format working until the updated sketch is uploaded.
+        const status = /^STATUS D3=([01]) D2=([01]) D4=([01])$/.exec(text)
+          || /^STATUS D2=([01]) D3=([01]) D4=([01])$/.exec(text);
         if (!status) return false; // Ignore firmware banners and malformed lines.
         // Reconcile all three inputs if an edge packet was missed. Source
         // tracking prevents repeated status lines from repeating an action.

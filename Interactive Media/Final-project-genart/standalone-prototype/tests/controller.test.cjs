@@ -155,6 +155,31 @@ test('serial events ignore banners; status recovers missing edges without repeat
   assert.equal(run('synthState.activeTool'), 'waves');
 });
 
+test('swapped D3/D2 inputs keep status recovery aligned with button events', () => {
+  const { hardware, run } = environment();
+  assert.equal(hardware.receiveSerialLine('STATUS D3=0 D2=1 D4=1'), true);
+  hardware.receiveSerialLine('B:1:DOWN');
+  hardware.receiveSerialLine('STATUS D3=0 D2=1 D4=1');
+  assert.equal(run('synthState.activeTool'), 'voronoi');
+  assert.equal(run('synthState.toolPaletteIndices.voronoi'), 0);
+
+  hardware.receiveSerialLine('STATUS D3=1 D2=1 D4=1');
+  hardware.receiveSerialLine('STATUS D3=1 D2=0 D4=1');
+  hardware.receiveSerialLine('B:2:DOWN');
+  hardware.receiveSerialLine('STATUS D3=1 D2=0 D4=1');
+  assert.equal(run('synthState.activeTool'), 'voronoi');
+  assert.equal(run('synthState.toolPaletteIndices.voronoi'), 1);
+
+  hardware.receiveSerialLine('STATUS D3=1 D2=1 D4=1');
+  hardware.receiveSerialLine('B:1:DOWN');
+  assert.equal(run('synthState.activeTool'), 'waves');
+  hardware.receiveSerialLine('B:1:UP');
+  hardware.receiveSerialLine('STATUS D3=1 D2=1 D4=0');
+  assert.equal(run('synthState.isPaused'), true);
+  hardware.receiveSerialLine('STATUS D3=1 D2=1 D4=1');
+  assert.equal(run('synthState.isPaused'), false);
+});
+
 test('disconnect releases serial pause without releasing a held keyboard input', () => {
   const { hardware, run } = environment();
   hardware.pressDown(3, 'keyboard');
