@@ -4,13 +4,175 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tactile Wallpaper Synth — Generative Composition Prototype</title>
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=21">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/addons/p5.sound.min.js"></script>
   <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
 </head>
-<body class="user-mode">
+<body class="user-mode hud-hidden">
   <main id="stage-root" aria-label="Generative wallpaper canvas"></main>
+
+  <!-- Three-page onboarding tutorial: Page 1 (grip video + 3-button confirm) -> Page 2 (left-hand pinch confirm) -> Page 3 (button labels) -> Synth -->
+  <section class="tutorial-overlay" id="tutorial-overlay" data-stage="synth" aria-label="Controller setup tutorial" hidden>
+    <!-- Page 1: Looping grip video until all 3 buttons are pressed -->
+    <div class="tutorial-grip-card" id="tutorial-grip-panel" hidden>
+      <div class="tutorial-video-frame">
+        <video
+          id="tutorial-grip-video"
+          class="tutorial-video"
+          src="boomerang-controller.mp4"
+          loop
+          muted
+          playsinline
+          preload="auto"
+          aria-describedby="tutorial-grip-desc"
+        ></video>
+      </div>
+
+      <div class="tutorial-grip-copy">
+        <span class="tutorial-eyebrow">STEP 1 OF 3 · RIGHT HAND GRIP</span>
+        <h2 class="tutorial-title">Hold the Controller</h2>
+        <p class="tutorial-desc" id="tutorial-grip-desc">
+          Cradle the sleeve in your right hand with the wires pointing forward. Rest your thumb along the side and place your index, middle, and ring fingers on the three red buttons.
+        </p>
+
+        <div class="grip-confirm-section">
+          <div class="grip-confirm-header">
+            <span class="grip-confirm-label" id="grip-confirm-status" aria-live="polite">Press all 3 buttons to confirm (0 / 3)</span>
+          </div>
+          <div class="grip-checks" role="group" aria-label="Confirm all three controller buttons">
+            <button type="button" class="grip-check" id="grip-check-1" data-btn="1" data-confirmed="false" aria-pressed="false">
+              <span class="grip-check-dot" aria-hidden="true">1</span>
+              <span class="grip-check-meta">
+                <span class="grip-check-name">Top</span>
+                <span class="grip-check-finger">Index</span>
+              </span>
+            </button>
+            <button type="button" class="grip-check" id="grip-check-2" data-btn="2" data-confirmed="false" aria-pressed="false">
+              <span class="grip-check-dot" aria-hidden="true">2</span>
+              <span class="grip-check-meta">
+                <span class="grip-check-name">Middle</span>
+                <span class="grip-check-finger">Middle</span>
+              </span>
+            </button>
+            <button type="button" class="grip-check" id="grip-check-3" data-btn="3" data-confirmed="false" aria-pressed="false">
+              <span class="grip-check-dot" aria-hidden="true">3</span>
+              <span class="grip-check-meta">
+                <span class="grip-check-name">Bottom</span>
+                <span class="grip-check-finger">Ring</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="tutorial-card-footer">
+          <div class="tutorial-dots" aria-hidden="true">
+            <span class="tutorial-dot is-active"></span>
+            <span class="tutorial-dot"></span>
+            <span class="tutorial-dot"></span>
+          </div>
+          <button type="button" class="tutorial-btn tutorial-btn-ghost" id="btn-tutorial-skip">
+            Pinch Guide →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Page 2: Left-hand pinch demonstration & live pinch confirmation -->
+    <div class="tutorial-grip-card tutorial-pinch-card" id="tutorial-pinch-panel" hidden>
+      <div class="tutorial-pinch-frame" id="pinch-visual-frame" data-pinching="false" data-confirmed="false">
+        <img
+          id="tutorial-open-img"
+          class="tutorial-pinch-img tutorial-pinch-img-open"
+          src="open-hand.png"
+          alt="Left hand open before pinching"
+        >
+        <img
+          id="tutorial-pinch-img"
+          class="tutorial-pinch-img tutorial-pinch-img-closed"
+          src="pinch-hand.png"
+          alt="Left hand pinching thumb and index finger together"
+        >
+        <span class="pinch-target-ring" aria-hidden="true"></span>
+      </div>
+
+      <div class="tutorial-grip-copy">
+        <span class="tutorial-eyebrow">STEP 2 OF 3 · LEFT HAND PINCH</span>
+        <h2 class="tutorial-title">Pinch to Sculpt</h2>
+        <p class="tutorial-desc" id="tutorial-pinch-desc">
+          Hold your left hand up in front of the camera and pinch your thumb and index finger together for 2 seconds to confirm before continuing.
+        </p>
+
+        <div class="grip-confirm-section pinch-confirm-section" id="pinch-confirm-box" data-pinching="false" data-confirmed="false">
+          <div class="pinch-status-row">
+            <span class="grip-confirm-label" id="pinch-confirm-status" aria-live="polite">Starting camera &amp; hand tracker…</span>
+            <span class="pinch-check-pill" id="pinch-check-pill">Waiting</span>
+          </div>
+          <div class="pinch-progress-track" aria-hidden="true">
+            <div class="pinch-progress-fill" id="pinch-progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="tutorial-card-footer">
+          <button type="button" class="tutorial-btn tutorial-btn-ghost" id="btn-pinch-back">
+            ← Grip Video
+          </button>
+          <div class="tutorial-dots" aria-label="Step 2 of 3">
+            <span class="tutorial-dot"></span>
+            <span class="tutorial-dot is-active"></span>
+            <span class="tutorial-dot"></span>
+          </div>
+          <button type="button" class="tutorial-btn tutorial-btn-primary" id="btn-pinch-next" disabled>
+            Button Guide →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Page 3 bottom navigation bar over the controller button-label screen -->
+    <nav class="tutorial-bar" id="tutorial-buttons-bar" aria-label="Tutorial navigation" hidden>
+      <button type="button" class="tutorial-btn tutorial-btn-ghost" id="btn-tutorial-back">
+        ← Pinch Guide
+      </button>
+      <div class="tutorial-dots" aria-label="Step 3 of 3">
+        <span class="tutorial-dot"></span>
+        <span class="tutorial-dot"></span>
+        <span class="tutorial-dot is-active"></span>
+      </div>
+      <button type="button" class="tutorial-btn tutorial-btn-primary" id="btn-tutorial-open">
+        Open Synth →
+      </button>
+    </nav>
+  </section>
+
+  <!-- Post-export choice screen: Button 1 to Exit, Button 2 to Reset to tutorial -->
+  <section class="post-export-overlay" id="post-export-overlay" aria-label="Export complete options" hidden>
+    <div class="post-export-card" role="dialog" aria-modal="true" aria-labelledby="post-export-title" aria-describedby="post-export-desc">
+      <span class="tutorial-eyebrow">EXPORT COMPLETE</span>
+      <h2 class="tutorial-title" id="post-export-title">Wallpaper Saved</h2>
+      <p class="tutorial-desc" id="post-export-desc">
+        Choose what to do next using the controller buttons:
+      </p>
+
+      <div class="post-export-actions">
+        <button type="button" class="grip-check post-export-choice" id="btn-post-export-exit">
+          <span class="grip-check-dot" aria-hidden="true">1</span>
+          <span class="grip-check-meta">
+            <span class="grip-check-name">Exit</span>
+            <span class="grip-check-finger">Press Button 1 to keep creating</span>
+          </span>
+        </button>
+
+        <button type="button" class="grip-check post-export-choice" id="btn-post-export-reset">
+          <span class="grip-check-dot" aria-hidden="true">2</span>
+          <span class="grip-check-meta">
+            <span class="grip-check-name">Reset</span>
+            <span class="grip-check-finger">Press Button 2 to restart tutorial</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </section>
 
   <!-- Minimal top status bar -->
   <header class="hud-top" id="hud-top">
@@ -134,13 +296,21 @@
   </aside>
 
   <!-- Floating HUD restore button shown only when HUD is hidden -->
-  <button type="button" class="hud-restore" id="hud-restore" hidden aria-label="Show controls">
+  <button type="button" class="hud-restore" id="hud-restore" aria-label="Show controls">
     Show HUD <span class="kbd">H</span>
   </button>
 
   <!-- Accessible toast notification region (Popover API with fallback) -->
   <div class="toast-region" role="region" aria-label="Notifications">
-    <div id="export-toast" class="toast" popover="manual">
+    <div id="export-toast" class="toast" popover="manual" data-kind="text">
+      <div id="toast-swatch" class="toast-swatch" role="img" hidden>
+        <span class="toast-swatch-stop" aria-hidden="true"></span>
+        <span class="toast-swatch-stop" aria-hidden="true"></span>
+        <span class="toast-swatch-stop" aria-hidden="true"></span>
+        <span class="toast-swatch-stop" aria-hidden="true"></span>
+        <span class="toast-swatch-stop" aria-hidden="true"></span>
+      </div>
+      <img id="toast-mode-img" class="toast-mode-img" width="88" height="88" alt="" decoding="async" hidden>
       <span id="toast-message">Exported wallpaper PNG.</span>
       <button type="button" class="toast-close" popovertarget="export-toast" popovertargetaction="hide" aria-label="Close notification">×</button>
     </div>
@@ -156,9 +326,9 @@
   <script src="palettes.js?v=16"></script>
   <script src="engines.js?v=20"></script>
   <script src="hand-tracker.js?v=16"></script>
-  <script src="serial-controller.js?v=19"></script>
+  <script src="serial-controller.js?v=25"></script>
   <script src="gesture-sound.js?v=20"></script>
-  <script src="hardware-ui.js?v=20"></script>
-  <script src="sketch.js?v=20"></script>
+  <script src="hardware-ui.js?v=24"></script>
+  <script src="sketch.js?v=25"></script>
 </body>
 </html>

@@ -60,6 +60,34 @@
 <p>The project has two parts: a p5.js web app that runs webcam hand tracking, live generative art, sound, and 4K exports, and a 3-button Arduino Uno controller plugged in over USB serial.</p>
 <!-- /wp:paragraph -->
 
+<!-- wp:html -->
+<pre style="overflow-x: auto; line-height: 1.2; font-size: 13px;">┌──────────────────────────────────┐                    ┌──────────────────────────────────┐
+│             Arduino              │                    │              p5js                │
+│                                  │                    │                                  │
+│                                  │                    │                                  │
+│ ┌──────────────────────────────┐ │                    │ ┌──────────────────────────────┐ │
+│ │     3 Buttons: D3 D2 D4      │ │                    │ │     Webcam: ml5.handPose     │ │
+│ └───────────────┬──────────────┘ │                    │ └───────────────┬──────────────┘ │
+│                 ▼                │                    │                 │                │
+│ ┌──────────────────────────────┐ │                    │                 │                │
+│ │ Arduino Uno: debounce + tone ├◄┼────────USB─Serial─9600─baud──────────┤                │
+│ └───────────────┬──────────────┘ │                    │                 │                │
+│                 ▼                │                    │                 ▼                │
+│ ┌──────────────────────────────┐ │                    │ ┌──────────────────────────────┐ │
+│ │3 LEDs: D11 D10 D9 + Piezo D12│ │                    │ │p5.js: Flow / Voronoi / Waves │ │
+│ └──────────────────────────────┘ │                    │ └───────────────┬──────────────┘ │
+│                                  │                    │                 │                │
+└──────────────────────────────────┘                    │                 │                │
+                                                        │                 │                │
+                                                        │                 │                │
+                                                        │                 ▼                │
+                                                        │ ┌──────────────────────────────┐ │
+                                                        │ │Canvas + Web Audio + 4K Export│ │
+                                                        │ └──────────────────────────────┘ │
+                                                        │                                  │
+                                                        └──────────────────────────────────┘</pre>
+<!-- /wp:html -->
+
 <!-- wp:heading {"level":3} -->
 <h3 class="wp-block-heading">Interaction Design</h3>
 <!-- /wp:heading -->
@@ -72,8 +100,8 @@
 <p>On the webcam side, drawing only turns on while you pinch your thumb and index finger together. I normalized the pinch distance against your palm size (wrist to middle knuckle) and added a small hysteresis gap so pinching still works whether your hand is close to the camera or pulled back. Releasing the pinch stamps your stroke onto the canvas so lowering your hand never messes up what you already drew.</p>
 <!-- /wp:paragraph -->
 
-<!-- wp:list -->
-<ul class="wp-block-list"><!-- wp:list-item -->
+<!-- wp:list {"style":{"spacing":{"padding":{"left":"24px"}}}} -->
+<ul style="padding-left:24px" class="wp-block-list"><!-- wp:list-item -->
 <li>Position (X, Y): controls where Flow currents go, where Voronoi crystal centers are planted, or where Wave emitters drop.</li>
 <!-- /wp:list-item -->
 
@@ -90,8 +118,8 @@
 <p>In my earlier proposal, I planned tap-and-hold double actions on every button. After testing it, giving each button one clear job felt much easier to pick up. Physical buttons 1, 2, and 3 are also mapped to keyboard keys 1, 2, and 3 so you can try everything without the controller plugged in:</p>
 <!-- /wp:paragraph -->
 
-<!-- wp:list -->
-<ul class="wp-block-list"><!-- wp:list-item -->
+<!-- wp:list {"style":{"spacing":{"padding":{"left":"24px"}}}} -->
+<ul style="padding-left:24px" class="wp-block-list"><!-- wp:list-item -->
 <li>Button 1 / Key 1 (top): cycles the active brush between Flow, Voronoi, and Waves. Anything already drawn stays on the canvas so the three styles layer together.</li>
 <!-- /wp:list-item -->
 
@@ -103,6 +131,10 @@
 <li>Button 3 / Key 3 (bottom): pauses all motion and fades the audio out while held down, while still letting you pinch and edit the frozen frame. Letting go starts everything moving again.</li>
 <!-- /wp:list-item --></ul>
 <!-- /wp:list -->
+
+<!-- wp:paragraph -->
+<p>A piezo buzzer on the Arduino box follows your left hand too. While you pinch, its pitch rises as your hand gets closer to the screen (about 220 Hz far away up to 1760 Hz very close) and it goes quiet as soon as you release the pinch or hold button 3.</p>
+<!-- /wp:paragraph -->
 
 <!-- wp:paragraph -->
 <p>There is also optional Web Audio sound (click Sound or press M). Each brush has its own texture: soft pads for Flow, glass bells for Voronoi, and rounded plucks for Waves. Moving left or right pans the sound, moving up or down picks notes from the palette's chord, and bringing your hand closer brightens the tone.</p>
@@ -132,11 +164,15 @@
 <!-- /wp:heading -->
 
 <!-- wp:paragraph -->
-<p>Components used: Arduino Uno, 3 momentary pushbuttons, 3 LEDs (yellow, red, blue), 3 resistors (220 to 330 ohm), jumper wires, breadboard, cardboard, and knit fabric.</p>
+<p>Components used: Arduino Uno, 3 momentary pushbuttons, 3 LEDs (yellow, red, blue), 3 resistors (220 to 330 ohm), 1 piezo buzzer, jumper wires, breadboard, cardboard, and knit fabric.</p>
 <!-- /wp:paragraph -->
 
 <!-- wp:paragraph -->
-<p>I kept the visual and audio logic in p5.js so the Arduino only has to read buttons, drive the LEDs, and send clean serial messages. Each switch uses INPUT_PULLUP (no external button resistors needed; released reads HIGH and pressed reads LOW) with a 30 ms debounce using millis(). When a button changes state, the Uno prints B:1:DOWN or B:1:UP at 9600 baud and turns on its LED on pin D11, D10, or D9. It also sends a STATUS line once per second so the browser can tell the board is still connected and catch any missed press or release.</p>
+<p>I kept the visual and audio logic in p5.js so the Arduino only has to read buttons, drive the LEDs and the piezo buzzer, and send clean serial messages. Each switch uses INPUT_PULLUP (no external button resistors needed; released reads HIGH and pressed reads LOW) with a 30 ms debounce using millis(). When a button changes state, the Uno prints B:1:DOWN or B:1:UP at 9600 baud and turns on its LED on pin D11, D10, or D9. It also sends a STATUS line once per second so the browser can tell the board is still connected and catch any missed press or release.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:paragraph -->
+<p>The piezo buzzer on pin D12 works the other way around: the Arduino listens for short P:880 style lines and plays that frequency with tone(). P:0, or no new command for 400 ms, silences it, so the buzzer can never get stuck on if the browser closes or the cable is pulled.</p>
 <!-- /wp:paragraph -->
 
 <!-- wp:paragraph -->
@@ -145,19 +181,24 @@
 
 <!-- wp:html -->
 <pre class="EnlighterJSRAW" data-enlighter-language="cpp" data-enlighter-theme="classic">/*
-  Arduino Uno: three two-terminal, normally-open momentary switches + LEDs.
+  Arduino Uno: three momentary buttons + status LEDs + piezo buzzer.
 
   Button 1 (cycle art mode):    D3 --- switch --- GND
   Button 2 (color palette):     D2 --- switch --- GND
   Button 3 (hold motion/audio): D4 --- switch --- GND
-
   Button LEDs: 1=D11, 2=D10, 3=D9 (each through a 220-330 ohm resistor to GND).
+  Piezo buzzer: + on D12, - on GND. p5.js sends "P:&lt;hz&gt;" while the left hand
+  pinches; the pitch follows how close the hand is to the screen.
   Serial: 9600 baud. Reports DOWN/UP per debounced change plus a 1 Hz STATUS line.
 */
 
 // Logical button order follows the physical labels, correcting swapped wires.
 const byte BUTTON_PINS[] = {3, 2, 4};
 const byte LED_PINS[] = {11, 10, 9};
+const byte PIEZO_PIN = 12;
+const unsigned int PIEZO_MIN_HZ = 100;
+const unsigned int PIEZO_MAX_HZ = 4000;
+const unsigned long PIEZO_TIMEOUT_MS = 400;
 const byte BUTTON_COUNT = sizeof(BUTTON_PINS) / sizeof(BUTTON_PINS[0]);
 const unsigned long DEBOUNCE_MS = 30;
 const unsigned long STATUS_INTERVAL_MS = 1000;
@@ -167,10 +208,54 @@ byte stableState[BUTTON_COUNT] = {HIGH, HIGH, HIGH};
 unsigned long lastChangeAt[BUTTON_COUNT] = {0, 0, 0};
 unsigned long lastStatusAt = 0;
 
+char commandBuffer[12];
+byte commandLength = 0;
+bool piezoOn = false;
+unsigned long lastPiezoCommandAt = 0;
+
+void silencePiezo() {
+  noTone(PIEZO_PIN);
+  digitalWrite(PIEZO_PIN, LOW);
+  piezoOn = false;
+}
+
+void handleCommand() {
+  // Only "P:&lt;hz&gt;" is understood; anything else is ignored.
+  if (commandBuffer[0] == 'P' &amp;&amp; commandBuffer[1] == ':') {
+    const long hz = atol(commandBuffer + 2);
+    if (hz &gt;= PIEZO_MIN_HZ) {
+      tone(PIEZO_PIN, constrain(hz, PIEZO_MIN_HZ, PIEZO_MAX_HZ));
+      piezoOn = true;
+      lastPiezoCommandAt = millis();
+    } else {
+      silencePiezo();
+    }
+  }
+}
+
+void readCommands() {
+  while (Serial.available() &gt; 0) {
+    const char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (commandLength &gt; 0) {
+        commandBuffer[commandLength] = '\0';
+        handleCommand();
+      }
+      commandLength = 0;
+    } else if (commandLength &lt; sizeof(commandBuffer) - 1) {
+      commandBuffer[commandLength++] = c;
+    } else {
+      commandLength = 0; // Overlong line: drop it.
+    }
+  }
+}
+
 void setup() {
   Serial.begin(9600);
   pinMode(LED_BUILTIN, OUTPUT);
   digitalWrite(LED_BUILTIN, LOW);
+  pinMode(PIEZO_PIN, OUTPUT);
+  digitalWrite(PIEZO_PIN, LOW);
 
   for (byte i = 0; i &lt; BUTTON_COUNT; i++) {
     digitalWrite(LED_PINS[i], LOW);
@@ -188,6 +273,11 @@ void setup() {
 void loop() {
   const unsigned long now = millis();
   bool anyPressed = false;
+
+  readCommands();
+  if (piezoOn &amp;&amp; now - lastPiezoCommandAt &gt; PIEZO_TIMEOUT_MS) {
+    silencePiezo(); // Browser stopped sending: never leave the buzzer stuck on.
+  }
 
   for (byte i = 0; i &lt; BUTTON_COUNT; i++) {
     const byte reading = digitalRead(BUTTON_PINS[i]);
@@ -235,8 +325,8 @@ void loop() {
 <p style="font-size: 0.9em; margin-top: 6px;">Circuit schematic for the Arduino Uno, three buttons, and three LEDs. (<a href="https://drive.google.com/file/d/1jSYEZCQec4MOTiRla0JWcgaqTU_8W2u8/view" target="_blank" rel="noreferrer noopener">Open schematic on Google Drive</a>)</p>
 <!-- /wp:html -->
 
-<!-- wp:list -->
-<ul class="wp-block-list"><!-- wp:list-item -->
+<!-- wp:list {"style":{"spacing":{"padding":{"left":"24px"}}}} -->
+<ul style="padding-left:24px" class="wp-block-list"><!-- wp:list-item -->
 <li>Button 1 (Mode cycle): D3 to switch to GND; LED on D11 through a 220 to 330 ohm resistor to GND.</li>
 <!-- /wp:list-item -->
 
@@ -246,6 +336,10 @@ void loop() {
 
 <!-- wp:list-item -->
 <li>Button 3 (Hold to pause): D4 to switch to GND; LED on D9 through a 220 to 330 ohm resistor to GND.</li>
+<!-- /wp:list-item -->
+
+<!-- wp:list-item -->
+<li>Piezo buzzer: positive leg on D12, negative leg to GND.</li>
 <!-- /wp:list-item --></ul>
 <!-- /wp:list -->
 
@@ -257,8 +351,8 @@ void loop() {
 <p>I built the p5.js app before wiring the controller, using keys 1, 2, 3 and mouse drag + scroll as backups so I could test everything without the Arduino or webcam plugged in. The code is split across a few separate JS files (<a href="https://github.com/Nikhil-Mundhra/Learning/tree/main/Interactive%20Media/Final-project-genart/standalone-prototype" target="_blank" rel="noreferrer noopener">view the p5.js folder on GitHub</a>):</p>
 <!-- /wp:paragraph -->
 
-<!-- wp:list -->
-<ul class="wp-block-list"><!-- wp:list-item -->
+<!-- wp:list {"style":{"spacing":{"padding":{"left":"24px"}}}} -->
+<ul style="padding-left:24px" class="wp-block-list"><!-- wp:list-item -->
 <li>sketch.js: runs the main loop, keeps an undo history stack for every stamped gesture, orders layers by most recent edit, and handles 4K PNG export (3840x2160 or 2160x3840) and 10-second video clip recording.</li>
 <!-- /wp:list-item -->
 
@@ -296,7 +390,7 @@ void loop() {
 <!-- /wp:paragraph -->
 
 <!-- wp:paragraph -->
-<p>The Arduino sends plain text lines over USB: B:1:DOWN or B:1:UP on button presses and releases, plus STATUS D3=1 D2=1 D4=1 once a second (1 = released, 0 = pressed). In p5.js, hardware-ui.js ignores startup text, reads both line types, and tracks input sources separately (serial, keyboard, pointer) so repeated status lines never double-trigger a brush or palette switch while still fixing any missed edge. If serial data stops for 3.5 seconds or the USB cable gets unplugged, p5.js releases any held pause and updates the USB status label.</p>
+<p>p5.js also sends lines back to the Arduino: P:880 style lines with the buzzer pitch, about 20 times per second while you pinch, and P:0 when you stop. The pitch is 220 Hz times 2 to the power of 3 times your hand depth, rounded to the nearest 10 Hz. The Arduino sends plain text lines over USB: B:1:DOWN or B:1:UP on button presses and releases, plus STATUS D3=1 D2=1 D4=1 once a second (1 = released, 0 = pressed). In p5.js, hardware-ui.js ignores startup text, reads both line types, and tracks input sources separately (serial, keyboard, pointer) so repeated status lines never double-trigger a brush or palette switch while still fixing any missed edge. If serial data stops for 3.5 seconds or the USB cable gets unplugged, p5.js releases any held pause and updates the USB status label.</p>
 <!-- /wp:paragraph -->
 
 <!-- wp:heading {"level":2} -->
@@ -323,8 +417,8 @@ void loop() {
 <h2 class="wp-block-heading">Future Improvements</h2>
 <!-- /wp:heading -->
 
-<!-- wp:list -->
-<ul class="wp-block-list"><!-- wp:list-item -->
+<!-- wp:list {"style":{"spacing":{"padding":{"left":"24px"}}}} -->
+<ul style="padding-left:24px" class="wp-block-list"><!-- wp:list-item -->
 <li>Replace the cardboard box and handle with a sturdier 3D-printed or laser-cut enclosure so the wiring and buttons hold up better over time.</li>
 <!-- /wp:list-item -->
 
@@ -341,8 +435,8 @@ void loop() {
 <h2 class="wp-block-heading">References</h2>
 <!-- /wp:heading -->
 
-<!-- wp:list -->
-<ul class="wp-block-list"><!-- wp:list-item -->
+<!-- wp:list {"style":{"spacing":{"padding":{"left":"24px"}}}} -->
+<ul style="padding-left:24px" class="wp-block-list"><!-- wp:list-item -->
 <li>The Coding Train, <a href="https://thecodingtrain.com/tracks/ml5js-beginners-guide/ml5/hand-pose" target="_blank" rel="noreferrer noopener">ml5.js Hand Pose Painting</a></li>
 <!-- /wp:list-item -->
 

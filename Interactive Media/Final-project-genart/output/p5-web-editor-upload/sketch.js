@@ -51,6 +51,34 @@ let ui = null;
 let controllerSerial = null;
 let artBuffer = null;
 let mainCanvas = null;
+let controllerBgImg = null;
+let controllerBgReady = false;
+
+const INITIAL_SCREEN_BUTTONS = [
+  { key: "1", title: "Switch Art Mode", sub: "Flow · Voronoi · Waves", ny: 0.370, edgeNx: 0.742 },
+  { key: "2", title: "Change Color", sub: "Cycle color palettes", ny: 0.561, edgeNx: 0.752 },
+  { key: "3", title: "Hold to Pause", sub: "Freeze motion & sound", ny: 0.720, edgeNx: 0.742 },
+];
+
+// Onboarding tutorial: "grip" (Page 1) -> "pinch" (Page 2) -> "buttons" (Page 3) -> "synth"
+const PINCH_HOLD_CONFIRM_MS = 2000;
+const tutorialState = {
+  stage: "synth",
+  confirmed: new Set(),
+  pinchHoldMs: 0,
+  pinchProgress: 0,
+  pinchConfirmed: false,
+  pinchReady: false,
+  handDetected: false,
+  isPinching: false,
+  cameraFailed: false,
+  advanceTimer: null,
+};
+
+const postExportState = {
+  open: false,
+  summary: "",
+};
 
 let lastStampX = -1;
 let lastStampY = -1;
@@ -75,6 +103,18 @@ function setup() {
     onToggleSound: toggleSound,
     onToggleCam: () => { tracker.toggleCamPip(); syncUI(); },
     onToggleDevMode: () => { ui.toggleDevMode(); syncUI(); },
+    onConfirmGripButton: (btnNum) => confirmGripButton(btnNum),
+    onTutorialNext: () => setTutorialStage("pinch"),
+    onTutorialBackFromPinch: () => setTutorialStage("grip"),
+    onTutorialNextFromPinch: () => {
+      if (tutorialState.pinchConfirmed || tutorialState.cameraFailed) {
+        setTutorialStage("buttons");
+      }
+    },
+    onTutorialBack: () => setTutorialStage("pinch"),
+    onTutorialOpenSynth: () => setTutorialStage("synth"),
+    onPostExportExit: exitPostExportScreen,
+    onPostExportReset: resetToTutorial,
   });
 
   controllerSerial = window.createSerialController({
@@ -97,8 +137,14 @@ function setup() {
   pixelDensity(1); // Keep live canvas light for ml5.handPose; HD export renders full 1920x1080
 
   rebuildArtBuffer();
+  if (typeof Image === "function") {
+    controllerBgImg = new Image();
+    controllerBgImg.onload = () => { controllerBgReady = true; };
+    controllerBgImg.src = "controller-bg.jpg";
+  }
   ui.bindEvents();
   syncUI();
+  startTutorial();
   tracker.init();
 }
 
@@ -108,6 +154,7 @@ function draw() {
 
   // Editing remains live while paused; renderers freeze only autonomous motion.
   stepPointerAndGestures(dt);
+  updatePiezo();
   ui.sound.modulate({ x: synthState.pointerX, y: synthState.pointerY,
     depth: synthState.currentDepth, speed: synthState.currentSpeed,
     active: synthState.isSculpting, dt });
@@ -116,7 +163,7 @@ function draw() {
   image(artBuffer, 0, 0, width, height);
 
   // Non-exported live guides & overlays
-  if (!ui.isHudHidden()) {
+  if (tutorialState.stage === "buttons" || !ui.isHudHidden()) {
     drawEmptyCanvasGuide();
   }
   drawSculptOverlays();
@@ -164,6 +211,40 @@ function rebuildArtBuffer() {
   if (engine && !synthState.isPaused) engine.clearFlowTrails();
 }
 
+// ---------------------------------------------------------------------------
+// Piezo buzzer (Arduino D12): pitch follows hand closeness while pinching
+// ---------------------------------------------------------------------------
+const PIEZO_LOW_HZ = 220;     // hand far from the screen
+const PIEZO_OCTAVES = 3;      // hand close to the screen = 220 * 2^3 = 1760 Hz
+const PIEZO_STEP_HZ = 10;     // quantize to cut serial traffic
+const PIEZO_MIN_GAP_MS = 50;  // at most ~20 messages per second
+const PIEZO_HEARTBEAT_MS = 150; // Arduino silences itself after 400 ms of silence
+let piezoLastHz = 0;
+let piezoLastSentAt = 0;
+
+function piezoTargetHz() {
+  const active = synthState.isSculpting && tracker.hand.isPinched && !synthState.isPaused;
+  if (!active) return 0;
+  const hz = PIEZO_LOW_HZ * Math.pow(2, PIEZO_OCTAVES * Math.min(1, Math.max(0, synthState.currentDepth)));
+  return Math.round(hz / PIEZO_STEP_HZ) * PIEZO_STEP_HZ;
+}
+
+function updatePiezo() {
+  if (!controllerSerial || !controllerSerial.isConnected()) {
+    piezoLastHz = 0;
+    return;
+  }
+  const hz = piezoTargetHz();
+  const now = performance.now();
+  const changed = hz !== piezoLastHz;
+  const heartbeat = hz > 0 && now - piezoLastSentAt >= PIEZO_HEARTBEAT_MS;
+  if ((changed && now - piezoLastSentAt >= PIEZO_MIN_GAP_MS) || heartbeat || (changed && hz === 0)) {
+    controllerSerial.send(`P:${hz}`);
+    piezoLastHz = hz;
+    piezoLastSentAt = now;
+  }
+}
+
 function syncActivePalette() {
   const idx = synthState.toolPaletteIndices[synthState.activeTool];
   synthState.palette = window.WALLPAPER_PALETTES[idx];
@@ -174,9 +255,98 @@ function syncUI() {
 }
 
 // ---------------------------------------------------------------------------
+// Three-Page Onboarding Tutorial (Grip -> Left-Hand Pinch -> Buttons -> Synth)
+// ---------------------------------------------------------------------------
+function startTutorial() {
+  setTutorialStage("grip");
+}
+
+function setTutorialStage(stage) {
+  clearTimeout(tutorialState.advanceTimer);
+  tutorialState.advanceTimer = null;
+  if (stage === "grip") {
+    tutorialState.confirmed.clear();
+  }
+  if (stage === "pinch") {
+    tutorialState.pinchHoldMs = 0;
+    tutorialState.pinchProgress = 0;
+    tutorialState.pinchConfirmed = false;
+    tutorialState.isPinching = false;
+  }
+  tutorialState.stage = stage;
+  ui?.syncTutorial?.(tutorialState);
+}
+
+function confirmGripButton(btnNum) {
+  if (tutorialState.stage !== "grip") return false;
+  const isNew = !tutorialState.confirmed.has(btnNum);
+  tutorialState.confirmed.add(btnNum);
+  if (isNew) {
+    const freqs = { 1: 440, 2: 554.37, 3: 659.25 };
+    ui?.sound?.tick?.(freqs[btnNum] || 523.25, 0.055);
+  }
+  ui?.pulseNeoPixel?.();
+  ui?.syncTutorial?.(tutorialState);
+
+  if (tutorialState.confirmed.size >= 3 && !tutorialState.advanceTimer) {
+    tutorialState.advanceTimer = setTimeout(() => {
+      tutorialState.advanceTimer = null;
+      if (tutorialState.stage === "grip") {
+        setTutorialStage("pinch");
+      }
+    }, 550);
+  }
+  return true;
+}
+
+function stepPinchTutorial(dt) {
+  if (tutorialState.stage !== "pinch" || !tracker) return;
+
+  const handDetected = Boolean(tracker.hand?.detected);
+  const isPinching = Boolean(handDetected && tracker.hand?.isPinched);
+  tutorialState.handDetected = handDetected;
+  tutorialState.isPinching = isPinching;
+  tutorialState.pinchReady = typeof tracker.isReady === "function" ? tracker.isReady() : false;
+  tutorialState.cameraFailed = typeof tracker.isCameraFailed === "function" ? tracker.isCameraFailed() : false;
+
+  if (!tutorialState.pinchConfirmed) {
+    if (isPinching) {
+      tutorialState.pinchHoldMs = Math.min(PINCH_HOLD_CONFIRM_MS, tutorialState.pinchHoldMs + dt * 1000);
+      if (tutorialState.pinchHoldMs >= PINCH_HOLD_CONFIRM_MS) {
+        tutorialState.pinchConfirmed = true;
+        ui?.sound?.tick?.(659.25, 0.08);
+        ui?.pulseNeoPixel?.();
+        if (!tutorialState.advanceTimer) {
+          tutorialState.advanceTimer = setTimeout(() => {
+            tutorialState.advanceTimer = null;
+            if (tutorialState.stage === "pinch") {
+              setTutorialStage("buttons");
+            }
+          }, 550);
+        }
+      }
+    } else {
+      tutorialState.pinchHoldMs = Math.max(0, tutorialState.pinchHoldMs - dt * 1200);
+    }
+    tutorialState.pinchProgress = tutorialState.pinchConfirmed
+      ? 1
+      : Math.min(1, tutorialState.pinchHoldMs / PINCH_HOLD_CONFIRM_MS);
+  }
+
+  ui?.syncTutorial?.(tutorialState);
+}
+
+// ---------------------------------------------------------------------------
 // Gesture Composition Stack (Stamp & Sketch + Chronological Layer Order)
 // ---------------------------------------------------------------------------
 function stepPointerAndGestures(dt) {
+  if (postExportState.open) return;
+  if (tutorialState.stage === "grip") return;
+  if (tutorialState.stage === "pinch") {
+    tracker.update(dt, synthState.currentDepth);
+    stepPinchTutorial(dt);
+    return;
+  }
   const prevSculpting = synthState.isSculpting;
   const ptr = tracker.update(dt, synthState.currentDepth);
   synthState.pointerX = ptr.x;
@@ -223,6 +393,9 @@ function pruneEmptyLayers() {
 }
 
 function onSculptStart(x, y, depth, speed) {
+  if (tutorialState.stage === "buttons") {
+    setTutorialStage("synth");
+  }
   lastStampX = x;
   lastStampY = y;
   ui.sound.tick(520, 0.03);
@@ -344,7 +517,24 @@ function plantCrystalCluster(x, y, depth, speed) {
 // ---------------------------------------------------------------------------
 // Live Canvas Overlays (Excluded from HD Export)
 // ---------------------------------------------------------------------------
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
 function drawEmptyCanvasGuide() {
+  if (tutorialState.stage === "grip" || tutorialState.stage === "pinch") return;
+
   const total =
     composition.flowCurrents.length +
     composition.crystalNuclei.length +
@@ -353,20 +543,149 @@ function drawEmptyCanvasGuide() {
     (composition.liveWavePreview ? 1 : 0);
   if (total > 0) return;
 
-  const [r, g, b] = synthState.palette.accentRgb;
-  push();
-  textAlign(CENTER, CENTER);
-  noStroke();
-  fill(255, 255, 255, 165);
-  textFont("sans-serif");
-  textSize(Math.max(14, Math.min(20, width * 0.022)));
-  text("Pinch & move your left hand to compose", width * 0.5, height * 0.48);
+  if (tutorialState.stage === "synth") {
+    const [r, g, b] = synthState.palette.accentRgb;
+    push();
+    textAlign(CENTER, CENTER);
+    noStroke();
+    fill(255, 255, 255, 165);
+    textFont("sans-serif");
+    textSize(Math.max(14, Math.min(20, width * 0.022)));
+    text("Pinch & move your left hand to compose", width * 0.5, height * 0.48);
 
-  fill(r, g, b, 200);
-  textFont("monospace");
-  textSize(Math.max(11, Math.min(13, width * 0.015)));
-  text("1 FLOW CURRENTS  ·  2 VORONOI SHARDS  ·  3 WAVE EMITTERS", width * 0.5, height * 0.54);
-  pop();
+    fill(r, g, b, 200);
+    textFont("monospace");
+    textSize(Math.max(11, Math.min(13, width * 0.015)));
+    text("1 ART MODE  ·  2 COLOR PALETTE  ·  3 HOLD TO PAUSE", width * 0.5, height * 0.54);
+    pop();
+    return;
+  }
+
+  const ctx = typeof drawingContext !== "undefined" ? drawingContext : null;
+  if (!ctx) return;
+
+  ctx.save();
+
+  // Cover-fit the physical controller photo, keeping all 3 buttons framed on both 16:9 and 9:16
+  const imgW = controllerBgReady && controllerBgImg.naturalWidth ? controllerBgImg.naturalWidth : 1024;
+  const imgH = controllerBgReady && controllerBgImg.naturalHeight ? controllerBgImg.naturalHeight : 829;
+  const scale = Math.max(width / imgW, height / imgH);
+  const drawW = imgW * scale;
+  const drawH = imgH * scale;
+  const dx = (width - drawW) * 0.96;
+  const dy = (height - drawH) * 0.53;
+
+  if (controllerBgReady && controllerBgImg) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(controllerBgImg, dx, dy, drawW, drawH);
+  } else {
+    ctx.fillStyle = "#5c3b21";
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Soft warm-dark scrim across the brown tabletop so labels stay crisp while the controller shines
+  const controllerLeftX = dx + 0.665 * drawW;
+  const scrim = ctx.createLinearGradient(0, 0, width, 0);
+  scrim.addColorStop(0, "rgba(15, 10, 7, 0.52)");
+  scrim.addColorStop(Math.max(0.15, Math.min(0.75, controllerLeftX / width)), "rgba(15, 10, 7, 0.24)");
+  scrim.addColorStop(1, "rgba(15, 10, 7, 0.05)");
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, width, height);
+
+  // Compute callout card layout inside the brown tabletop area to the left of the controller
+  const compact = controllerLeftX < 250;
+  const marginX = compact ? 10 : Math.max(24, width * 0.045);
+  const leaderGap = compact ? 14 : Math.max(28, width * 0.042);
+  const maxCardW = Math.max(118, controllerLeftX - marginX - leaderGap);
+  const cardW = Math.min(compact ? 170 : 300, maxCardW);
+  const cardH = compact ? 42 : Math.max(54, Math.min(68, height * 0.11));
+  const cardRightX = Math.max(marginX + cardW, controllerLeftX - leaderGap);
+  const cardX = Math.max(marginX, cardRightX - cardW);
+
+  const fontSans = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif';
+  const fontMono = '"SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace';
+  const titleSize = compact ? 12 : Math.max(14, Math.min(18, cardH * 0.28));
+  const subSize = compact ? 10 : Math.max(11, Math.min(13, cardH * 0.2));
+  const badgeSize = compact ? 22 : Math.max(28, Math.min(34, cardH * 0.52));
+
+  for (let i = 0; i < INITIAL_SCREEN_BUTTONS.length; i++) {
+    const btn = INITIAL_SCREEN_BUTTONS[i];
+    const targetX = dx + btn.edgeNx * drawW;
+    const btnY = dy + btn.ny * drawH;
+    const cardY = btnY - cardH * 0.5;
+
+    // Leader line from the brown-area label card straight to the red button bezel
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 242, 228, 0.85)";
+    ctx.lineWidth = compact ? 1.5 : 2;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.moveTo(cardX + cardW, btnY);
+    ctx.lineTo(targetX - 5, btnY);
+    ctx.stroke();
+
+    // Anchor dot right at the button bezel edge
+    ctx.fillStyle = "#fff4e6";
+    ctx.beginPath();
+    ctx.arc(targetX - 4, btnY, compact ? 3.5 : 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(168, 28, 36, 0.9)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    // Frosted dark-wood label card in the brown area
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.42)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 5;
+    drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 12);
+    ctx.fillStyle = "rgba(20, 14, 11, 0.78)";
+    ctx.fill();
+    ctx.restore();
+
+    drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 12);
+    ctx.strokeStyle = "rgba(255, 238, 220, 0.26)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Red-accented button number badge matching the physical red switches
+    const padX = compact ? 8 : 13;
+    const badgeX = cardX + padX;
+    const badgeY = btnY - badgeSize * 0.5;
+    drawRoundedRectPath(ctx, badgeX, badgeY, badgeSize, badgeSize, 8);
+    ctx.fillStyle = "rgba(176, 30, 38, 0.92)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 210, 200, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = "#fff8f2";
+    ctx.font = `700 ${compact ? 11 : 14}px ${fontMono}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(btn.key, badgeX + badgeSize * 0.5, btnY + 0.5);
+
+    // Button title & subtitle
+    const textX = badgeX + badgeSize + (compact ? 8 : 12);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#fff8f0";
+    ctx.font = `650 ${titleSize}px ${fontSans}`;
+    if (compact) {
+      ctx.textBaseline = "middle";
+      ctx.fillText(btn.title, textX, btnY);
+    } else {
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(btn.title, textX, btnY - 2);
+      ctx.fillStyle = "rgba(255, 234, 214, 0.78)";
+      ctx.font = `500 ${subSize}px ${fontSans}`;
+      ctx.fillText(btn.sub, textX, btnY + subSize + 4);
+    }
+  }
+
+  ctx.restore();
 }
 
 function drawSculptOverlays() {
@@ -460,15 +779,29 @@ function selectTool(toolId) {
   ui.sound.tick(toolId === "flow" ? 440 : toolId === "voronoi" ? 523.25 : 587.33, 0.045);
   ui.pulseNeoPixel();
   syncUI();
+  ui.showToast({
+    type: "mode",
+    tool: toolId,
+    announcement: `Mode: ${ui.TOOL_LABELS[toolId]}`,
+  });
   ui.hardware.logFeedbackPacket(composition, synthState, "CLICK");
 }
 
 function cycleTool() {
+  if (postExportState.open) {
+    exitPostExportScreen();
+    return;
+  }
+  if (confirmGripButton(1)) return;
   const modes = ["flow", "voronoi", "waves"];
   selectTool(modes[(modes.indexOf(synthState.activeTool) + 1) % modes.length]);
 }
 
 function setScenePaused(paused) {
+  if (tutorialState.stage === "grip") {
+    if (paused) confirmGripButton(3);
+    return;
+  }
   if (synthState.isPaused === paused) return;
   synthState.isPaused = paused;
   engine?.setPaused?.(paused, composition);
@@ -526,6 +859,11 @@ function clearCanvasComposition() {
 }
 
 function cyclePalette() {
+  if (postExportState.open) {
+    resetToTutorial();
+    return;
+  }
+  if (confirmGripButton(2)) return;
   const tool = synthState.activeTool;
   synthState.toolPaletteIndices[tool] =
     (synthState.toolPaletteIndices[tool] + 1) % window.WALLPAPER_PALETTES.length;
@@ -533,7 +871,11 @@ function cyclePalette() {
   ui.sound.tick(587.33, 0.05);
   ui.sound.updateChord(synthState.palette);
   syncUI();
-  ui.showToast(`Next ${ui.TOOL_LABELS[tool]} Color: ${synthState.palette.name}`);
+  ui.showToast({
+    type: "color",
+    palette: synthState.palette,
+    announcement: `Next ${ui.TOOL_LABELS[tool]} Color: ${synthState.palette.name}`,
+  });
   ui.hardware.logFeedbackPacket(composition, synthState, "PULSE");
 }
 
@@ -645,6 +987,7 @@ function exportTenSecondClip() {
     ui.pulseNeoPixel();
     ui.showToast(`Saved 10s clip (.${format.ext})`);
     ui.hardware.logFeedbackPacket(composition, synthState, "EXPORT_BUZZ");
+    openPostExportScreen(`Saved 10s clip (.${format.ext})`);
   };
 
   clipRecorder.start(250);
@@ -689,10 +1032,35 @@ function exportHighResWallpaper() {
       ui.pulseNeoPixel();
       ui.showToast(`Saved 4K PNG (${mode.exportW}×${mode.exportH})`);
       ui.hardware.logFeedbackPacket(composition, synthState, "EXPORT_BUZZ");
+      openPostExportScreen(`Saved 4K PNG (${mode.exportW}×${mode.exportH})`);
     } finally {
       isExporting = false;
     }
   }, 25);
+}
+
+function openPostExportScreen(summary) {
+  postExportState.open = true;
+  postExportState.summary = summary || "Wallpaper saved";
+  ui?.syncPostExport?.(postExportState);
+}
+
+function exitPostExportScreen() {
+  if (!postExportState.open) return;
+  postExportState.open = false;
+  ui?.sound?.tick?.(523.25, 0.05);
+  ui?.syncPostExport?.(postExportState);
+}
+
+function resetToTutorial() {
+  if (!postExportState.open) return;
+  postExportState.open = false;
+  ui?.syncPostExport?.(postExportState);
+  clearCanvasComposition();
+  if (synthState.isPaused) {
+    setScenePaused(false);
+  }
+  startTutorial();
 }
 
 function toggleAspectRatio() {
@@ -722,6 +1090,11 @@ function keyPressed(event) {
   const k = (key || "").toLowerCase();
 
   if (key === "1" || key === "2" || key === "3") { ui.hardware.pressDown(Number(key), "keyboard"); return false; }
+  if (tutorialState.stage === "buttons") {
+    const onControl = event?.target?.closest?.("button, a");
+    if (!onControl && (keyCode === RIGHT_ARROW || keyCode === ENTER || key === " ")) { setTutorialStage("synth"); return false; }
+    if (!onControl && keyCode === LEFT_ARROW) { setTutorialStage("pinch"); return false; }
+  }
   if (k === "z" || keyCode === BACKSPACE) { undoLastGesture(); return false; }
   if (k === "x") { clearCanvasComposition(); return false; }
   if (k === "p") { cyclePalette(); return false; }

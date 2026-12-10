@@ -11,17 +11,19 @@ function environment() {
   const counts = { steps: 0, renders: 0, simulations: 0, images: 0, preserved: 0 };
   const element = (id) => {
     if (!elements.has(id)) elements.set(id, {
-      dataset: {}, attributes: {}, textContent: '',
+      dataset: {}, attributes: {}, textContent: '', hidden: false, src: '', alt: '',
+      listeners: {},
+      style: { props: {}, setProperty(k, v) { this.props[k] = v; } },
       classList: { toggle() {}, add() {}, remove() {} },
       setAttribute(k, v) { this.attributes[k] = v; },
-      addEventListener() {},
+      addEventListener(name, cb) { this.listeners[name] = cb; },
     });
     return elements.get(id);
   };
   const c = vm.createContext({
     console: { info() {}, warn() {} },
     performance: { now: () => 0 }, // Guard against falsey timestamps on first input.
-    setTimeout, clearTimeout, TextDecoder, navigator: {},
+    setTimeout, clearTimeout, TextDecoder, TextEncoder, navigator: {},
     window: { addEventListener: (name, cb) => listeners.set(name, cb) },
     document: { getElementById: element,
       documentElement: { style: { setProperty() {} } },
@@ -251,14 +253,15 @@ test('cancelled port picker returns to disconnected without an error toast', asy
   assert.deepEqual(e.errors, []);
 });
 
-test('Uno connection asserts DTR/RTS, matching the working serial monitor', async () => {
+test('Uno connection opens at 9600 baud without overriding DTR/RTS control lines', async () => {
   const e = serialFixture();
   await e.serial.connect();
-  assert.deepEqual(e.signals, [{dataTerminalReady:true, requestToSend:true}]);
+  assert.equal(e.opened(), 9600);
+  assert.deepEqual(e.signals, []);
   await e.serial.disconnect();
 });
 
-test('native byte streams use a BYOB reader and keep processing later input', async () => {
+test('native byte streams keep processing later input with the default reader', async () => {
   const e = serialFixture(true);
   await e.serial.connect();
   e.stream.enqueue(new TextEncoder().encode('STATUS D2=1 D3=1 D4=1\n'));
@@ -274,11 +277,10 @@ test('native byte streams use a BYOB reader and keep processing later input', as
   assert.equal(e.closed(), 1);
 });
 
-test('failed control-line initialization closes the port instead of keeping it busy', async () => {
+test('failed open returns cleanly to disconnected without locking state', async () => {
   const e = serialFixture();
-  e.port.setSignals = async () => { throw new Error('control-line failure'); };
+  e.port.open = async () => { throw new Error('port busy'); };
   await e.serial.connect();
-  assert.equal(e.closed(), 1);
   assert.equal(e.serial.isConnected(), false);
   assert.deepEqual(e.states, ['connecting', 'disconnected']);
 });
@@ -302,4 +304,280 @@ test('silent board is distinguished from receiving data, and stale pause release
   assert.equal(e.states.at(-1), 'receiving');
   await e.serial.disconnect();
   assert.equal(timers.size, 0);
+});
+
+test('piezo pitch rises with hand closeness, only while pinching, and stops on release or pause', async () => {
+  const e = serialFixture();
+  let clock = 1000;
+  e.c.performance.now = () => clock;
+  const written = [];
+  e.port.writable = { getWriter() { return {
+    write(bytes) { written.push(new TextDecoder().decode(bytes)); return Promise.resolve(); },
+    releaseLock() {},
+  }; } };
+  e.c.window.__serial = e.serial;
+  await e.serial.connect();
+  e.run('controllerSerial = window.__serial; synthState.isSculpting = true; tracker.hand.isPinched = true;');
+
+  e.run('synthState.currentDepth = 0;');
+  e.run('updatePiezo();');
+  clock += 100;
+  e.run('synthState.currentDepth = 1;');
+  e.run('updatePiezo();');
+  assert.deepEqual(written, ['P:220\n', 'P:1760\n']);
+
+  clock += 100;
+  e.run('tracker.hand.isPinched = false;');
+  e.run('updatePiezo();');
+  assert.equal(written.at(-1), 'P:0\n');
+
+  clock += 100;
+  e.run('tracker.hand.isPinched = true; synthState.currentDepth = 0.5; updatePiezo();');
+  clock += 100;
+  e.run('synthState.isPaused = true; updatePiezo();');
+  assert.equal(written.at(-1), 'P:0\n');
+  assert.equal(written.length, 5);
+  await e.serial.disconnect();
+});
+
+test('color selection notifies with visual color swatch and no visible text', () => {
+  const { c, run, element, hardware } = environment();
+  c.setTimeout = () => 1;
+  c.clearTimeout = () => {};
+  run(`
+    window.WALLPAPER_PALETTES = [
+      { accentRgb: [239, 108, 71], shortName: 'EMBER', name: 'Obsidian Ember',
+        colors: ['#191324', '#4d1f3a', '#a83344', '#ef6c47', '#ffd29d'] },
+      { accentRgb: [56, 211, 184], shortName: 'ABYSS', name: 'Biolume Abyss',
+        colors: ['#071d29', '#0c3c4c', '#117a80', '#38d3b8', '#c8fff4'] },
+    ];
+    ui = window.createHardwareUI({ onCycleTool: cycleTool, onCyclePalette: cyclePalette,
+      onToggleAspect: toggleAspectRatio, onSetPaused: setScenePaused });
+    syncActivePalette();
+  `);
+
+  hardware.pressDown(2);
+  hardware.pressUp(2);
+
+  assert.equal(element('export-toast').dataset.kind, 'color');
+  assert.equal(element('toast-swatch').hidden, false);
+  assert.equal(element('toast-mode-img').hidden, true);
+  assert.equal(element('toast-message').hidden, true);
+  assert.equal(element('toast-message').textContent, '');
+  assert.deepEqual(element('toast-swatch').style.props, {
+    '--swatch-0': '#071d29',
+    '--swatch-1': '#0c3c4c',
+    '--swatch-2': '#117a80',
+    '--swatch-3': '#38d3b8',
+    '--swatch-4': '#c8fff4',
+  });
+  assert.match(element('live-announcer').textContent, /Biolume Abyss/);
+});
+
+test('toggling genart notifies with the matching mode preview image and no visible text', () => {
+  const { c, run, element, hardware } = environment();
+  c.setTimeout = () => 1;
+  c.clearTimeout = () => {};
+  run(`
+    ui = window.createHardwareUI({ onCycleTool: cycleTool, onCyclePalette: cyclePalette,
+      onToggleAspect: toggleAspectRatio, onSetPaused: setScenePaused });
+    syncActivePalette();
+  `);
+
+  const expectedImages = ['mode-voronoi.jpg', 'mode-waves.jpg', 'mode-flow.jpg'];
+  for (const expectedSrc of expectedImages) {
+    hardware.pressDown(1);
+    hardware.pressUp(1);
+    assert.equal(element('export-toast').dataset.kind, 'mode');
+    assert.equal(element('toast-mode-img').hidden, false);
+    assert.equal(element('toast-mode-img').src, expectedSrc);
+    assert.equal(element('toast-swatch').hidden, true);
+    assert.equal(element('toast-message').hidden, true);
+    assert.equal(element('toast-message').textContent, '');
+  }
+
+  run('ui.showToast("Cleared canvas")');
+  assert.equal(element('export-toast').dataset.kind, 'text');
+  assert.equal(element('toast-swatch').hidden, true);
+  assert.equal(element('toast-mode-img').hidden, true);
+  assert.equal(element('toast-message').hidden, false);
+  assert.equal(element('toast-message').textContent, 'Cleared canvas');
+});
+
+test('mode toast falls back to embedded image data URI if external file fails to load', () => {
+  const { c, run, element, hardware } = environment();
+  c.setTimeout = () => 1;
+  c.clearTimeout = () => {};
+  run(`
+    ui = window.createHardwareUI({ onCycleTool: cycleTool, onCyclePalette: cyclePalette,
+      onToggleAspect: toggleAspectRatio, onSetPaused: setScenePaused });
+    ui.bindEvents();
+    syncActivePalette();
+  `);
+
+  hardware.pressDown(1);
+  hardware.pressUp(1);
+  const img = element('toast-mode-img');
+  assert.equal(img.src, 'mode-voronoi.jpg');
+  img.listeners.error();
+  assert.match(img.src, /^data:image\/jpeg;base64,/);
+});
+
+test('tutorial Page 1 loops grip video until all 3 buttons are pressed, then requires a proper pinch on Page 2 before Page 3 and synth', () => {
+  const { c, run, element, hardware } = environment();
+  const timers = new Map();
+  let nextId = 0;
+  c.setTimeout = (fn) => { timers.set(++nextId, fn); return nextId; };
+  c.clearTimeout = (id) => timers.delete(id);
+
+  let videoPlayed = 0;
+  let videoPaused = 0;
+  const video = element('tutorial-grip-video');
+  video.play = () => { videoPlayed++; return Promise.resolve(); };
+  video.pause = () => { videoPaused++; };
+
+  run(`
+    tracker = {
+      hand: { detected: false, isPinched: false },
+      isReady: () => true,
+      isCameraFailed: () => false,
+      isCamPipShown: () => false,
+      update: () => ({ active: false, source: 'none', x: 0.5, y: 0.5, depth: 0.55, speed: 0 }),
+    };
+    ui = window.createHardwareUI({
+      onCycleTool: cycleTool,
+      onCyclePalette: cyclePalette,
+      onToggleAspect: toggleAspectRatio,
+      onSetPaused: setScenePaused,
+      onConfirmGripButton: (n) => confirmGripButton(n),
+      onTutorialNext: () => setTutorialStage('pinch'),
+      onTutorialBackFromPinch: () => setTutorialStage('grip'),
+      onTutorialNextFromPinch: () => {
+        if (tutorialState.pinchConfirmed || tutorialState.cameraFailed) setTutorialStage('buttons');
+      },
+      onTutorialBack: () => setTutorialStage('pinch'),
+      onTutorialOpenSynth: () => setTutorialStage('synth'),
+    });
+    ui.bindEvents();
+    syncActivePalette();
+    startTutorial();
+  `);
+
+  assert.equal(run('ui.isHudHidden()'), true);
+  assert.equal(run('tutorialState.stage'), 'grip');
+  assert.equal(element('tutorial-overlay').hidden, false);
+  assert.equal(element('tutorial-grip-panel').hidden, false);
+  assert.equal(element('tutorial-pinch-panel').hidden, true);
+  assert.equal(element('tutorial-buttons-bar').hidden, true);
+  assert.equal(video.loop, true);
+  assert.ok(videoPlayed >= 1);
+
+  // Pressing buttons 1, 2, 3 on Page 1 confirms them without mutating synth state
+  hardware.pressDown(2);
+  hardware.pressUp(2);
+  assert.equal(run('synthState.toolPaletteIndices.flow'), 0);
+  assert.equal(element('grip-check-2').dataset.confirmed, 'true');
+  assert.equal(run('tutorialState.stage'), 'grip');
+
+  hardware.pressDown(3);
+  assert.equal(run('synthState.isPaused'), false);
+  hardware.pressUp(3);
+  assert.equal(element('grip-check-3').dataset.confirmed, 'true');
+  assert.equal(run('tutorialState.stage'), 'grip');
+
+  hardware.pressDown(1);
+  hardware.pressUp(1);
+  assert.equal(run('synthState.activeTool'), 'flow');
+  assert.equal(element('grip-check-1').dataset.confirmed, 'true');
+  assert.match(element('grip-confirm-status').textContent, /All 3/i);
+
+  // Fire auto-advance timer -> Page 2 (left-hand pinch confirmation)
+  [...timers.values()].at(-1)();
+  assert.equal(run('tutorialState.stage'), 'pinch');
+  assert.equal(element('tutorial-grip-panel').hidden, true);
+  assert.equal(element('tutorial-pinch-panel').hidden, false);
+  assert.equal(element('tutorial-buttons-bar').hidden, true);
+  assert.equal(element('btn-pinch-next').disabled, true);
+  assert.equal(video.loop, false);
+  assert.ok(videoPaused >= 1);
+
+  // Clicking Next before a pinch is registered does not advance
+  element('btn-pinch-next').listeners.click();
+  assert.equal(run('tutorialState.stage'), 'pinch');
+
+  // Brief 500ms pinch is not enough to register a 2-second pinch
+  run('tracker.hand.detected = true; tracker.hand.isPinched = true; stepPinchTutorial(0.5);');
+  assert.equal(run('tutorialState.pinchConfirmed'), false);
+  assert.equal(element('btn-pinch-next').disabled, true);
+  assert.equal(element('pinch-visual-frame').dataset.pinching, 'true');
+
+  // Release resets progress
+  run('tracker.hand.isPinched = false; stepPinchTutorial(0.5);');
+  assert.equal(run('tutorialState.pinchHoldMs'), 0);
+
+  // Steady pinch >= 2000ms registers a proper pinch and enables advancing
+  run('tracker.hand.isPinched = true; stepPinchTutorial(1.0); stepPinchTutorial(1.05);');
+  assert.equal(run('tutorialState.pinchConfirmed'), true);
+  assert.equal(element('pinch-confirm-box').dataset.confirmed, 'true');
+  assert.equal(element('btn-pinch-next').disabled, false);
+  assert.match(element('pinch-confirm-status').textContent, /registered/i);
+
+  // Fire auto-advance timer -> Page 3 (button guide)
+  [...timers.values()].at(-1)();
+  assert.equal(run('tutorialState.stage'), 'buttons');
+  assert.equal(element('tutorial-pinch-panel').hidden, true);
+  assert.equal(element('tutorial-buttons-bar').hidden, false);
+
+  // Clicking Open Synth -> closes tutorial and opens the synth
+  element('btn-tutorial-open').listeners.click();
+  assert.equal(run('tutorialState.stage'), 'synth');
+  assert.equal(element('tutorial-overlay').hidden, true);
+
+  // Once synth is open, button 1 cycles modes normally
+  hardware.pressDown(1);
+  hardware.pressUp(1);
+  assert.equal(run('synthState.activeTool'), 'voronoi');
+});
+
+test('post-export screen: button 1 exits to synth without cycling mode, button 2 resets to tutorial', () => {
+  const { run, element, hardware } = environment();
+  run(`
+    ui = window.createHardwareUI({
+      onCycleTool: cycleTool,
+      onCyclePalette: cyclePalette,
+      onToggleAspect: toggleAspectRatio,
+      onSetPaused: setScenePaused,
+      onPostExportExit: exitPostExportScreen,
+      onPostExportReset: resetToTutorial,
+    });
+    ui.bindEvents();
+    syncActivePalette();
+    setTutorialStage('synth');
+    ui.syncPostExport(postExportState);
+    composition.waveEmitters.push({ x: 0.5, y: 0.5 });
+  `);
+
+  assert.equal(element('post-export-overlay').hidden, true);
+  run("openPostExportScreen('Saved 4K PNG (3840×2160)')");
+  assert.equal(run('postExportState.open'), true);
+  assert.equal(element('post-export-overlay').hidden, false);
+
+  // Button 1 exits post-export screen without cycling art mode
+  hardware.pressDown(1);
+  hardware.pressUp(1);
+  assert.equal(run('postExportState.open'), false);
+  assert.equal(element('post-export-overlay').hidden, true);
+  assert.equal(run('synthState.activeTool'), 'flow');
+  assert.equal(run('composition.waveEmitters.length'), 1);
+
+  // Re-open post-export screen; Button 2 resets canvas and returns to tutorial Page 1
+  run("openPostExportScreen('Saved 10s clip (.mp4)')");
+  hardware.pressDown(2);
+  hardware.pressUp(2);
+  assert.equal(run('postExportState.open'), false);
+  assert.equal(element('post-export-overlay').hidden, true);
+  assert.equal(run('composition.waveEmitters.length'), 0);
+  assert.equal(run('synthState.toolPaletteIndices.flow'), 0);
+  assert.equal(run('tutorialState.stage'), 'grip');
+  assert.equal(element('tutorial-overlay').hidden, false);
 });

@@ -348,6 +348,7 @@
       hand,
       mouse,
       isReady: () => cameraReady && modelReady,
+      isCameraFailed: () => cameraFailed,
       isCamPipShown: () => showCamPip,
       toggleCamPip: () => {
         showCamPip = !showCamPip;
