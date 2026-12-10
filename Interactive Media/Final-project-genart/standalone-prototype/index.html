@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tactile Wallpaper Synth — Generative Composition Prototype</title>
-  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="style.css?v=22">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/p5.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.3/addons/p5.sound.min.js"></script>
   <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
@@ -81,19 +81,21 @@
     <!-- Page 2: Left-hand pinch demonstration & live pinch confirmation -->
     <div class="tutorial-grip-card tutorial-pinch-card" id="tutorial-pinch-panel" hidden>
       <div class="tutorial-pinch-frame" id="pinch-visual-frame" data-pinching="false" data-confirmed="false">
-        <img
-          id="tutorial-open-img"
-          class="tutorial-pinch-img tutorial-pinch-img-open"
-          src="open-hand.png"
-          alt="Left hand open before pinching"
-        >
-        <img
-          id="tutorial-pinch-img"
-          class="tutorial-pinch-img tutorial-pinch-img-closed"
-          src="pinch-hand.png"
-          alt="Left hand pinching thumb and index finger together"
-        >
-        <span class="pinch-target-ring" aria-hidden="true"></span>
+        <div class="tutorial-pinch-demo">
+          <img
+            id="tutorial-open-img"
+            class="tutorial-pinch-img tutorial-pinch-img-open"
+            src="open-hand.png"
+            alt="Left hand open before pinching"
+          >
+          <img
+            id="tutorial-pinch-img"
+            class="tutorial-pinch-img tutorial-pinch-img-closed"
+            src="pinch-hand.png"
+            alt="Left hand pinching thumb and index finger together"
+          >
+          <span class="pinch-target-ring" aria-hidden="true"></span>
+        </div>
       </div>
 
       <div class="tutorial-grip-copy">

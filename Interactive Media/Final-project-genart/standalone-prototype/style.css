@@ -47,14 +47,14 @@ body {
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-/* Two-Page Onboarding Tutorial Overlay */
+/* Full-screen onboarding: demonstrations form the backdrop, copy sits on a scrim. */
 .tutorial-overlay {
   position: fixed;
   inset: 0;
   z-index: 15;
   display: grid;
   place-items: center;
-  padding: 96px 24px 28px;
+  padding: 0;
   pointer-events: none;
 }
 
@@ -67,8 +67,7 @@ body {
 .tutorial-overlay[data-stage="grip"],
 .tutorial-overlay[data-stage="pinch"] {
   pointer-events: auto;
-  background: radial-gradient(circle at 50% 45%, rgba(28, 20, 15, 0.86) 0%, rgba(10, 8, 7, 0.94) 80%);
-  backdrop-filter: blur(10px);
+  background: #120d0a;
 }
 
 .tutorial-overlay[data-stage="buttons"] {
@@ -81,55 +80,73 @@ body:not(.user-mode) .tutorial-overlay[data-stage="buttons"] {
   padding-bottom: 196px;
 }
 
-body.hud-hidden .tutorial-overlay[data-stage="grip"],
-body.hud-hidden .tutorial-overlay[data-stage="pinch"] {
-  padding-top: 40px;
-}
-
 .tutorial-grip-card {
-  display: grid;
-  grid-template-columns: auto minmax(260px, 400px);
+  --tutorial-scrim-angle: 90deg;
+  position: relative;
+  isolation: isolate;
+  display: flex;
   align-items: center;
-  gap: 28px;
-  max-width: min(860px, calc(100vw - 36px));
-  max-height: calc(100vh - 124px);
-  padding: 22px 26px;
-  border-radius: 20px;
-  background: rgba(20, 14, 11, 0.88);
-  border: 1px solid rgba(255, 238, 220, 0.18);
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 88px clamp(28px, 6vw, 112px) 40px;
+  background: #120d0a;
   pointer-events: auto;
+  overflow: auto;
 }
 
-.tutorial-video-frame {
-  position: relative;
-  border-radius: 14px;
+.tutorial-grip-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(var(--tutorial-scrim-angle), rgba(12, 9, 7, 0.94) 0%, rgba(12, 9, 7, 0.86) 29%, rgba(12, 9, 7, 0.36) 59%, rgba(12, 9, 7, 0.08) 100%);
+  pointer-events: none;
+}
+
+.tutorial-video-frame,
+.tutorial-pinch-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   overflow: hidden;
-  border: 1px solid rgba(255, 238, 220, 0.22);
-  background: #120d0a;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
-  height: min(56vh, 450px);
-  aspect-ratio: 9 / 16;
-  flex-shrink: 0;
+  pointer-events: none;
 }
 
 .tutorial-video {
-  display: block;
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  /* Swap the viewport axes before rotating so cover works at every screen ratio. */
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  max-width: none;
+  transform: translate(-50%, -50%) rotate(90deg);
   object-fit: cover;
 }
 
+.tutorial-pinch-card {
+  --tutorial-scrim-angle: 270deg;
+}
+
+.tutorial-pinch-card .tutorial-grip-copy {
+  margin-left: auto;
+}
+
 .tutorial-pinch-frame {
-  position: relative;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 238, 220, 0.22);
-  background: radial-gradient(circle at 55% 45%, rgba(62, 42, 30, 0.72) 0%, rgba(18, 13, 10, 0.96) 78%);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
-  height: min(56vh, 450px);
+  background: radial-gradient(ellipse at 23% 43%, #503629 0%, #241810 45%, #120d0a 85%);
+}
+
+.tutorial-pinch-demo {
+  position: absolute;
+  top: 50%;
+  left: 2vw;
+  width: min(64vw, 72vh);
+  width: min(64vw, 72dvh);
   aspect-ratio: 4 / 5;
-  flex-shrink: 0;
+  transform: translateY(-50%);
 }
 
 .tutorial-pinch-img {
@@ -138,7 +155,6 @@ body.hud-hidden .tutorial-overlay[data-stage="pinch"] {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  padding: 12px 14px 0 6px;
   transition: opacity 0.25s ease;
 }
 
@@ -262,10 +278,15 @@ body.hud-hidden .tutorial-overlay[data-stage="pinch"] {
 }
 
 .tutorial-grip-copy {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  flex-shrink: 0;
+  gap: clamp(16px, 2.6vh, 28px);
+  width: min(46%, 560px);
   min-width: 0;
+  margin-block: auto;
 }
 
 .tutorial-eyebrow {
@@ -481,20 +502,209 @@ body.hud-hidden .tutorial-overlay[data-stage="pinch"] {
   transform: none;
 }
 
+/* Flat overlay controls, scoped so the export screen keeps its own treatment. */
+.tutorial-grip-card .tutorial-title {
+  max-width: 12ch;
+  font-size: clamp(2.25rem, 4.2vw, 4.75rem);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+}
+
+.tutorial-grip-card .tutorial-desc {
+  max-width: 44ch;
+  font-size: clamp(0.95rem, 1.18vw, 1.125rem);
+  line-height: 1.65;
+  color: #ede1d5;
+}
+
+.tutorial-grip-card .grip-confirm-section {
+  gap: 14px;
+  margin-top: 4px;
+  padding: 20px 0 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 238, 220, 0.28);
+  border-radius: 0;
+  background: none;
+}
+
+.tutorial-grip-card .grip-confirm-label {
+  font: 500 0.82rem/1.5 var(--font-sans);
+  letter-spacing: 0;
+}
+
+.tutorial-grip-card .grip-checks {
+  gap: 16px;
+}
+
+.tutorial-grip-card .grip-check {
+  gap: 10px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.tutorial-grip-card .grip-check:hover .grip-check-name {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.tutorial-grip-card .grip-check[data-confirmed="true"] .grip-check-name {
+  color: #a7f3d0;
+}
+
+.tutorial-grip-card .grip-check-dot {
+  width: 30px;
+  height: 30px;
+}
+
+.tutorial-grip-card .grip-check-name {
+  font-size: 0.85rem;
+}
+
+.tutorial-grip-card .grip-check-finger {
+  font-size: 0.74rem;
+  color: #cfbfae;
+}
+
+.tutorial-grip-card .tutorial-card-footer {
+  margin-top: 12px;
+}
+
+.tutorial-grip-card .tutorial-btn {
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 238, 220, 0.45);
+  border-radius: 0;
+  background: none;
+  color: #fff6ec;
+  box-shadow: none;
+  white-space: nowrap;
+}
+
+.tutorial-grip-card .tutorial-btn:hover:not(:disabled) {
+  color: #ffd29d;
+  border-bottom-color: currentColor;
+}
+
+.tutorial-grip-card .pinch-status-row {
+  align-items: baseline;
+  gap: 16px;
+}
+
+.tutorial-grip-card .pinch-check-pill {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: #cfbfae;
+  white-space: nowrap;
+}
+
+.tutorial-grip-card .pinch-confirm-section[data-pinching="true"] .pinch-check-pill {
+  color: #fde68a;
+  background: none;
+}
+
+.tutorial-grip-card .pinch-confirm-section[data-confirmed="true"] .pinch-check-pill {
+  color: #a7f3d0;
+  background: none;
+}
+
+.tutorial-grip-card .pinch-progress-track {
+  height: 3px;
+  border: 0;
+  border-radius: 0;
+  background: rgba(255, 238, 220, 0.2);
+}
+
 @media (max-width: 740px) {
   .tutorial-grip-card {
-    grid-template-columns: 1fr;
-    justify-items: center;
+    align-items: flex-end;
+    padding: 84px 24px max(28px, env(safe-area-inset-bottom));
+  }
+
+  .tutorial-grip-card::after {
+    background: linear-gradient(0deg, rgba(12, 9, 7, 0.97) 0%, rgba(12, 9, 7, 0.9) 38%, rgba(12, 9, 7, 0.56) 68%, rgba(12, 9, 7, 0.12) 100%);
+  }
+
+  .tutorial-grip-copy {
+    width: 100%;
+    max-width: 520px;
     gap: 16px;
-    padding: 16px;
-    overflow-y: auto;
+    margin: auto 0 0;
   }
-  .tutorial-video-frame,
-  .tutorial-pinch-frame {
-    height: min(34vh, 260px);
+
+  .tutorial-pinch-demo {
+    top: 16px;
+    left: -7vw;
+    width: min(95vw, 52vh);
+    width: min(95vw, 52dvh);
+    transform: none;
   }
-  .tutorial-title {
-    font-size: 1.25rem;
+
+  .tutorial-grip-card .tutorial-title {
+    max-width: 14ch;
+    font-size: clamp(2rem, 8.5vw, 3.25rem);
+  }
+
+  .tutorial-grip-card .tutorial-desc {
+    font-size: 0.91rem;
+    line-height: 1.55;
+  }
+
+  .tutorial-grip-card .grip-confirm-section {
+    padding-top: 16px;
+  }
+
+  .tutorial-grip-card .grip-checks {
+    gap: 8px;
+  }
+
+  .tutorial-grip-card .grip-check {
+    gap: 7px;
+  }
+
+  .tutorial-grip-card .tutorial-btn {
+    font-size: 0.76rem;
+  }
+
+  .tutorial-grip-card .tutorial-card-footer {
+    gap: 8px;
+    margin-top: 4px;
+  }
+}
+
+@media (max-height: 560px) and (min-width: 741px) {
+  .tutorial-grip-card {
+    padding: 68px 32px 24px;
+  }
+
+  .tutorial-grip-copy {
+    gap: 12px;
+    width: min(55%, 560px);
+  }
+
+  .tutorial-grip-card .tutorial-title {
+    max-width: none;
+    font-size: 2rem;
+  }
+
+  .tutorial-grip-card .tutorial-desc {
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+
+  .tutorial-grip-card .grip-confirm-section {
+    padding-top: 12px;
+    gap: 8px;
+  }
+
+  .tutorial-grip-card .tutorial-card-footer {
+    margin-top: 0;
   }
 }
 
